@@ -143,6 +143,28 @@ const HIDDEN_STAGES := [
 	{"targets": 14, "extras": 12, "size": [64, 95], "rot": 180, "flip": 0.5, "camo": 1.0, "clear": 0.1, "props": 58, "clutter": 34},
 ]
 
+# ─── 순발력 대결 (미니게임 모음) ───
+const PARTY_ROUNDS := 5               # 한 번에 하는 판 수 (판마다 다른 미니게임)
+const PARTY_POINTS := [5, 3, 2, 1]    # 판 순위별 점수 (1등 5점, 2등 3점 …, 나머지와 실패는 0점)
+const PARTY_INTRO_TIME := 2.6         # 판 시작 전 게임 이름과 규칙을 보여 주는 시간(초)
+const PARTY_COUNTDOWN := 3            # 규칙 뒤 3, 2, 1
+const PARTY_RESULT_TIME := 3.5        # 판이 끝나고 순위를 보여 주는 시간(초)
+const PARTY_WAIT_EXTRA := 4.0         # 방장이 모두의 기록을 기다리는 여유 시간(초). 넘으면 못 보낸 사람은 실패
+const PARTY_FAIL := 999999.0          # 실패(부정 출발 등)의 기록 값
+const PARTY_PENALTY := 1.0            # 틀리게 누르면 기록에 더해지는 시간(초)
+const PARTY_TOUCH_MIN := 150.0        # 누르는 버튼과 칸의 최소 크기(px)
+
+# 미니게임 목록. id → 이름, 규칙 한 줄, 아이콘, 제한 시간(초), 기록이 작을수록 좋은지(low)
+const PARTY_GAMES := {
+	"green":  {"icon": "🟢", "name": "초록불 누르기", "rule": "빨간불일 땐 참고, 초록불이 되면 바로 눌러요!", "limit": 8.0, "low": true},
+	"mash":   {"icon": "👆", "name": "연타 대결", "rule": "5초 동안 버튼을 최대한 많이 눌러요!", "limit": 5.0, "low": false},
+	"order":  {"icon": "🔢", "name": "숫자 차례로", "rule": "1부터 12까지 차례대로 빨리 눌러요!", "limit": 20.0, "low": true},
+	"find":   {"icon": "🔍", "name": "같은 그림 찾기", "rule": "위의 그림과 똑같은 그림을 3번 찾아요!", "limit": 20.0, "low": true},
+	"stroop": {"icon": "🎨", "name": "글자 색 맞히기", "rule": "글자 뜻 말고, 글자가 칠해진 색을 눌러요! (5문제)", "limit": 20.0, "low": true},
+	"five":   {"icon": "⏱", "name": "딱 5초 멈추기", "rule": "시계를 안 보고, 5초가 됐다 싶을 때 눌러요!", "limit": 12.0, "low": true},
+	"mole":   {"icon": "🐹", "name": "두더지 잡기", "rule": "8초 동안 튀어나오는 두더지를 많이 잡아요!", "limit": 8.0, "low": false},
+}
+
 # ─── 네트워크 ───
 const GAME_PORT := 47000        # 게임 연결(ENet)에 쓰는 포트
 const DISCOVERY_PORT := 47001   # 방 자동 찾기(UDP)에 쓰는 포트

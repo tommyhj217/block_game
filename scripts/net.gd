@@ -27,11 +27,13 @@ signal player_out(id: int)                               # 누군가 꽉 차서 
 signal player_left(id: int)                              # 누군가 연결이 끊김
 signal score_received(id: int, score: int)               # 숨은그림 대결: 누군가 찾은 개수가 바뀜
 signal winner_declared(id: int)                          # 숨은그림 대결: 방장이 이긴 사람을 정함
+signal party_msg(id: int, kind: String, data: Dictionary)  # 순발력 대결: 판 시작·결과 같은 소식
 
 const GAME_SCENE := "res://scenes/game.tscn"
 const HIDDEN_SCENE := "res://scenes/hidden.tscn"
 # 놀이 종류 → 화면
-const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE}
+const PARTY_SCENE := "res://scenes/party.tscn"
+const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -373,3 +375,23 @@ func declare_winner(id: int) -> void:
 @rpc("authority", "reliable", "call_local")
 func _winner(id: int) -> void:
 	winner_declared.emit(id)
+
+
+# ─── 순발력 대결 ───
+
+# 순발력 대결의 소식을 모두에게 보낸다 (나에게도 실행됨).
+# kind: "result"(내 기록), "round"(방장: 몇 번째 판 시작), "round_end"(방장: 판 순위와 총점), "final"(방장: 최종 결과)
+# data: 소식에 담을 값들 (딕셔너리)
+func send_party(kind: String, data: Dictionary) -> void:
+	if in_room:
+		_party.rpc(my_id(), kind, data)
+	else:
+		party_msg.emit(my_id(), kind, data)
+
+
+@rpc("any_peer", "reliable", "call_local")
+func _party(id: int, kind: String, data: Dictionary) -> void:
+	# 진행을 정하는 소식은 방장(아이디 1)만 보낼 수 있다
+	if kind != "result" and multiplayer.get_remote_sender_id() != 1 and multiplayer.get_remote_sender_id() != 0:
+		return
+	party_msg.emit(id, kind, data)

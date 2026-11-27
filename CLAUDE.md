@@ -36,6 +36,14 @@
 - 대결: `Net.start_match("hidden")`. 찾을 때마다 `Net.send_score`, 방장이 처음 다 찾은 사람을 `declare_winner`로 정함. 🏠로 나가면 점수 -1(그만둠).
 - `Net.match_mode`("blocks"/"hidden")로 어느 화면을 열지 정한다.
 
+## 순발력 대결 (미니게임 모음)
+- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 7가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기. 한 대결은 `PARTY_ROUNDS`(5)판, 판마다 다른 게임.
+- 진행: 진행 담당(방장, 혼자 할 때는 나)이 `Net.send_party("round")` → 각자 게임 후 `"result"`(기록) → 진행 담당이 순위·점수(`PARTY_POINTS`)를 `"round_end"`로 → 마지막에 `"final"`. 기록을 `PARTY_WAIT_EXTRA`초 넘게 못 받으면 실패로 처리.
+- 판 번호마다 같은 난수 씨앗(`match_seed + 판×7919`)이라 숫자 배치·초록불 시각·두더지 순서가 모두에게 같다.
+- 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.
+- 새 미니게임 추가: `PARTY_GAMES`에 한 줄, `party_game.gd`에 `_<id>_start`(필요하면 `_update`)를 만들고 `_start_game`·`_update_game`·`_format`에 연결, 끝나면 `_finish(기록)`.
+- 시험: `C:Claude_code_testsblock_battle	est_party.gd` (`-- solo` / 창 두 개로 `-- host`, `-- guest`).
+
 ## 대전 규칙
 - 한 번에 지운 줄 → 방해 줄: `Config.GARBAGE_FOR_LINES` (2줄→1, 3줄→2, 4줄→4). 받을 방해 줄이 있으면 먼저 상쇄하고, 줄을 못 지우고 굳으면 아래에서 올라온다.
 - 아이템은 블록 칸에 붙어 나오고(`ITEM_CHANCE`, 종류별 `weight`), 그 줄을 지우면 얻는다(최대 3개).

@@ -30,13 +30,15 @@ signal winner_declared(id: int)                          # 숨은그림 대결: 
 signal party_msg(id: int, kind: String, data: Dictionary)  # 순발력 대결: 판 시작·결과 같은 소식
 signal kingdom_msg(id: int, kind: String, data: Dictionary)  # 왕국 대전: 준비·카드 놓기·감정 표현 같은 소식
 signal kingdom_state(state: Array)                           # 왕국 대전: 방장이 보낸 판 모습
+signal land_msg(id: int, kind: String, data: Dictionary)     # 영토 작전: 명령·공개·다시 하기 같은 소식
 
 const GAME_SCENE := "res://scenes/game.tscn"
 const HIDDEN_SCENE := "res://scenes/hidden.tscn"
 # 놀이 종류 → 화면
 const PARTY_SCENE := "res://scenes/party.tscn"
 const KINGDOM_SCENE := "res://scenes/kingdom.tscn"
-const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE}
+const LAND_SCENE := "res://scenes/land.tscn"
+const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE, "land": LAND_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -292,8 +294,8 @@ func _set_players(list: Dictionary) -> void:
 func start_match(mode: String = "blocks") -> void:
 	if not is_host or players.size() < 2:
 		return
-	if mode == "kingdom" and players.size() != 2:
-		return   # 왕국 대전은 1:1만
+	if (mode == "kingdom" or mode == "land") and players.size() != 2:
+		return   # 왕국 대전·영토 작전은 1:1만
 	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
 	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})
 
@@ -434,6 +436,19 @@ func send_kingdom_state(state: Array) -> void:
 @rpc("authority", "unreliable_ordered")
 func _kingdom_state(state: Array) -> void:
 	kingdom_state.emit(state)
+
+
+# ─── 영토 작전 (1:1, 동시 명령) ───
+# 손님은 자기 명령만 방장에게 보내고, 방장은 둘 다 모이면 두 명령을 손님에게 보낸다(reveal).
+# 두 폰이 같은 규칙으로 똑같이 계산하므로 판 모습은 보내지 않는다.
+func send_land(kind: String, data: Dictionary) -> void:
+	if in_room:
+		_land.rpc(kind, data)
+
+
+@rpc("any_peer", "reliable")
+func _land(kind: String, data: Dictionary) -> void:
+	land_msg.emit(multiplayer.get_remote_sender_id(), kind, data)
 
 
 # 순발력 설정을 이 폰에 저장한다

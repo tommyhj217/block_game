@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×2 칸(블록·숨은그림·순발력·왕국 대전), ⚙ 순발력 설정. 방장 화면의 ▶ 왕국 대전은 딱 두 명일 때만 보인다.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×3 칸(영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면의 ▶ 영토 작전·▶ 왕국 대전은 딱 두 명일 때만 보인다.
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)
@@ -43,6 +43,15 @@
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.
 - 새 미니게임 추가: `PARTY_GAMES`에 한 줄, `party_game.gd`에 `_<id>_start`(필요하면 `_update`)를 만들고 `_start_game`·`_update_game`·`_format`에 연결, 끝나면 `_finish(기록)`.
 - 시험: `C:/Claude_code_tests/block_battle/test_party.gd` (`-- solo` / 창 여럿: `-- host <인원> [team]`, `-- guest <인원> [team] <이름표>`), 설정 화면: `test_party_settings.gd`.
+
+## 🗺️ 영토 작전 (1:1 동시 명령 전략)
+- 기획(왜 이 게임인지, 땅 종류, 전투 계산, 안개, AI, 연결)은 [docs/land_plan.md](docs/land_plan.md). 두 사람이 30초 동안 **동시에 몰래** 작전을 짜고, 둘 다 완료하면 한꺼번에 공개·실행한다. 운 없이 계산만으로 싸운다.
+- `scripts/land_rules.gd` (`LandRules`): 지도 19곳(점대칭, 땅 종류는 씨앗으로 섞음, 가운데 💎), 수입, 안개(`visible`), 명령 확인(`sanitize`), 동시 실행(`resolve`: 증원 → 출발 → 같은 길에서 마주치면 충돌 → 도착한 곳에서 싸움), 승패(수도 점령 / 12라운드 뒤 땅 수 → 병사 수). 전투: 힘 = 병사 × 배수(공격 100, 기습 150, 방어는 땅 배수, 철벽 ×2), 살아남음 = 병사 × (1등 힘 − 2등 힘) ÷ 1등 힘 올림. **정수만** 써서 두 폰 결과가 같다.
+- `scripts/land_ai.gd` (`LandAI`): 안개를 지키는 AI(안 보이면 마지막에 본 수). 위협 재기 → 이웃 여러 땅에서 모아 치기(모자라면 증원) → 남은 증원으로 수비 → 카드. 쉬움·보통·어려움(`LEVELS`).
+- `scripts/land_view.gd` (`LandView`): 지도·길·땅·내 명령 화살표 그리기, 내 수도가 아래(편 1이면 180°). 실행 연출 시간표 `T_*`(증원 → 행진 → 충돌 → 싸움·점령), `anim_beat`로 소리, `anim_finished`로 다음 라운드.
+- `scripts/land_game.gd`, `scenes/land.tscn`: 내 땅 톡 = 증원, 끌기 = 이동(− / + / 🗑), 카드(🛡 철벽·⚔️ 기습은 땅 고르기, 🔭 정찰), ↺ 되돌리기, ✔ 완료(시간 끝나면 자동). 끝 화면에 라운드별 땅 수 그래프. AI 세기는 `[land] level`에 저장.
+- 연결(`Net.send_land` / `land_msg`): 손님 "hello" → 방장 "go"{seed} → 라운드마다 손님 "orders", 방장 "done" → 방장이 둘 다 모이면 "reveal"{o0, o1} → 두 폰이 각자 `resolve`. "again"{seed}, "leave". 방에 딱 두 명일 때만.
+- 시험: `test_land_rules.gd`(규칙·충돌·철벽·수도·AI 20판·어려움 vs 쉬움·두 폰 결과 같음), `test_land_ui.gd`(창 모드, 톡·끌기·카드·되돌리기·실행·끝), `test_land_net.gd`(`-- host` / `-- guest`, 라운드마다 상태 해시 비교).
 
 ## ⚔️ 왕국 대전 (1:1 실시간 카드 진지전)
 - 기획(왜 이 게임인지, 카드 상성, 승패, UI/UX, AI, 연결 방식)은 [docs/kingdom_plan.md](docs/kingdom_plan.md).

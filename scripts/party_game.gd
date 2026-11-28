@@ -40,6 +40,12 @@ var practice := true
 var my_id := 1
 var players := {}            # 이 대결에 있는 사람들 {아이디: 이름}
 var order: Array = []        # 판마다 할 미니게임 이름표
+var rounds := Config.PARTY_ROUNDS   # 판 수 (방장 설정)
+var help_on := false         # 🎁 꼴찌 도움을 쓰는지 (방장 설정, 대결에서만)
+var helped: Array = []       # 이번 판에 도움을 받는 사람들 (진행 담당이 정해서 알려 줌)
+var teams := {}              # 팀전일 때 아이디 → 0(🔴) 또는 1(🔵). 개인전이면 비어 있음
+const TEAM_ICONS := ["🔴", "🔵"]
+const TEAM_NAMES := ["🔴 빨강 팀", "🔵 파랑 팀"]
 var totals := {}             # 아이디 → 총점
 var round_i := -1            # 지금 몇 번째 판 (0부터)
 var game_id := ""            # 지금 미니게임 이름표
@@ -63,11 +69,19 @@ func _ready() -> void:
 	players = Net.match_players.duplicate()
 	for id in players:
 		totals[id] = 0
-	# 판 순서: 모두 같은 씨앗으로 섞어서 같은 순서를 얻는다
+	# 방장이 정한 설정 (없으면 기본값)
+	var opt: Dictionary = Net.match_options
+	rounds = int(opt.get("rounds", Config.PARTY_ROUNDS))
+	help_on = bool(opt.get("help", true)) and not practice
+	_setup_teams(bool(opt.get("team", false)))
+	# 판 순서: 켜 둔 미니게임만, 모두 같은 씨앗으로 섞어서 같은 순서를 얻는다
 	var r := RandomNumberGenerator.new()
 	r.seed = Net.match_seed
-	var ids: Array = Config.PARTY_GAMES.keys()
-	while order.size() < Config.PARTY_ROUNDS:
+	var off: Array = opt.get("off", [])
+	var ids: Array = Config.PARTY_GAMES.keys().filter(func(k): return not off.has(k))
+	if ids.size() < 3:
+		ids = Config.PARTY_GAMES.keys()   # 너무 적게 켜져 있으면 모두 쓴다
+	while order.size() < rounds:
 		var pool := ids.duplicate()
 		for k in range(pool.size() - 1, 0, -1):
 			var j := r.randi_range(0, k)
@@ -75,7 +89,7 @@ func _ready() -> void:
 			pool[k] = pool[j]
 			pool[j] = t
 		order.append_array(pool)
-	order = order.slice(0, Config.PARTY_ROUNDS)
+	order = order.slice(0, rounds)
 
 	_build_ui()
 	Net.party_msg.connect(_on_party_msg)
@@ -88,6 +102,35 @@ func _ready() -> void:
 
 func _is_leader() -> bool:
 	return practice or Net.is_host
+
+
+# 팀 나누기: 4명 이상 짝수일 때만. 아이디 순서대로 번갈아 🔴(0)·🔵(1) 팀 (모두 같은 결과)
+func _setup_teams(want: bool) -> void:
+	teams = {}
+	if not want or practice or players.size() < 4 or players.size() % 2 != 0:
+		return
+	var ids: Array = players.keys()
+	ids.sort()
+	for k in range(ids.size()):
+		teams[ids[k]] = k % 2
+
+
+func _team_on() -> bool:
+	return not teams.is_empty()
+
+
+# 팀 총점 [🔴, 🔵]
+func _team_totals() -> Array:
+	var sums := [0, 0]
+	for id in teams:
+		sums[teams[id]] += int(totals.get(id, 0))
+	return sums
+
+
+func _team_mark(id: int) -> String:
+	if not _team_on() or not teams.has(id):
+		return ""
+	return TEAM_ICONS[teams[id]] + " "
 
 
 # ═══════════════ 화면 ═══════════════
@@ -166,8 +209,17 @@ func _refresh_board() -> void:
 		board_label.text = "혼자 연습: 게임마다 내 최고 기록에 도전!"
 		return
 	var parts := []
+	if _team_on():
+		# 팀전: 팀 총점을 먼저, 그 아래 팀원 점수
+		var sums := _team_totals()
+		var head := "%s %d  :  %s %d" % [TEAM_NAMES[0], sums[0], TEAM_NAMES[1], sums[1]]
+		for id in _sorted_ids():
+			parts.append("%s%s %d" % [_team_mark(id), Net.name_of(id), totals.get(id, 0)])
+		board_label.text = head + "\n" + "  ".join(parts)
+		return
 	for id in _sorted_ids():
-		parts.append("%s %d" % [Net.name_of(id), totals.get(id, 0)])
+		var gift := "🎁" if helped.has(id) and phase in ["intro", "count", "play", "wait"] else ""
+		parts.append("%s%s %d" % [gift, Net.name_of(id), totals.get(id, 0)])
 	board_label.text = "  ·  ".join(parts)
 
 
@@ -229,7 +281,7 @@ func _arena_pos(p: Vector2) -> Vector2:
 func _on_party_msg(id: int, kind: String, data: Dictionary) -> void:
 	match kind:
 		"round":
-			_begin_round(int(data["i"]))
+			_begin_round(int(data["i"]), data.get("help", []))
 		"result":
 			if _is_leader() and int(data["i"]) == round_i:
 				_results[id] = float(data["v"])
@@ -254,14 +306,45 @@ func _leader_next() -> void:
 	if round_i + 1 >= order.size():
 		Net.send_party("final", {"totals": totals})
 	else:
-		Net.send_party("round", {"i": round_i + 1})
+		Net.send_party("round", {"i": round_i + 1, "help": _pick_helped()})
 
 
-func _begin_round(i: int) -> void:
+# 🎁 꼴찌 도움을 받을 사람: 첫 판 뒤부터, 총점이 가장 낮은 사람(들). 모두 같으면 없음.
+# 팀전이면 지고 있는 팀 전원.
+func _pick_helped() -> Array:
+	if not help_on or round_i < 0 or players.size() < 2:
+		return []
+	if _team_on():
+		var sums := _team_totals()
+		if sums[0] == sums[1]:
+			return []
+		var low_team := 0 if sums[0] < sums[1] else 1
+		return teams.keys().filter(func(id): return teams[id] == low_team)
+	var low := INF
+	var high := -INF
+	for id in players:
+		low = minf(low, totals.get(id, 0))
+		high = maxf(high, totals.get(id, 0))
+	if low == high:
+		return []
+	return players.keys().filter(func(id): return float(totals.get(id, 0)) == low)
+
+
+# 도움을 받은 기록: 시간 게임은 15% 짧게, 세는 게임은 20% 많게 (실패는 그대로)
+func _helped_value(v: float) -> float:
+	if v >= Config.PARTY_FAIL:
+		return v
+	if Config.PARTY_GAMES[game_id]["low"]:
+		return v * (1.0 - Config.PARTY_HELP_TIME)
+	return v * (1.0 + Config.PARTY_HELP_COUNT) if v > 0.0 else v
+
+
+func _begin_round(i: int, help_ids: Array = []) -> void:
 	if overlay != null:
 		overlay.queue_free()
 		overlay = null
 	round_i = i
+	helped = help_ids
 	game_id = order[i]
 	_results = {}
 	_round_clock = 0.0
@@ -273,7 +356,10 @@ func _begin_round(i: int) -> void:
 	var info: Dictionary = Config.PARTY_GAMES[game_id]
 	big_label.add_theme_font_size_override("font_size", 52)
 	big_label.text = "%s\n%s\n\n%s" % [info["icon"], info["name"], info["rule"]]
+	if helped.has(my_id):
+		big_label.text += "\n\n🎁 꼴찌 도움! 이번 판은 기록이 조금 좋아져요"
 	_set_phase("intro")
+	_refresh_board()
 	Sfx.play("level")
 
 
@@ -347,8 +433,10 @@ func _close_round() -> void:
 	var low: bool = Config.PARTY_GAMES[game_id]["low"]
 	var entries := []
 	for id in players:
-		var v: float = _results.get(id, Config.PARTY_FAIL)
-		entries.append([id, v])
+		var raw: float = _results.get(id, Config.PARTY_FAIL)
+		# 🎁 도움을 받는 사람은 순위를 정할 때만 기록을 조금 좋게 친다 (보여 주는 기록은 그대로)
+		var v := _helped_value(raw) if helped.has(id) else raw
+		entries.append([id, v, raw])
 	# 실패는 맨 뒤, 나머지는 기록 순서 (작을수록 좋은 게임 / 클수록 좋은 게임)
 	entries.sort_custom(func(a, b):
 		var fa: bool = a[1] >= Config.PARTY_FAIL
@@ -370,7 +458,7 @@ func _close_round() -> void:
 		if v < Config.PARTY_FAIL and place < Config.PARTY_POINTS.size() and (low or v > 0.0):
 			pts = Config.PARTY_POINTS[place]
 		totals[id] = totals.get(id, 0) + pts
-		ranks.append([id, v, pts, place])
+		ranks.append([id, entries[k][2], pts, place, helped.has(id)])
 	_next_at = Config.PARTY_RESULT_TIME   # 순위를 보여 준 뒤 다음 판
 	Net.send_party("round_end", {"i": round_i, "ranks": ranks, "totals": totals})
 
@@ -391,10 +479,15 @@ func _show_round_end(data: Dictionary) -> void:
 		if id == my_id:
 			my_value = v
 		var medal: String = medals[place] if place < medals.size() and v < Config.PARTY_FAIL else "  "
-		lines.append("%s %s   %s   +%d" % [medal, Net.name_of(id), _format(game_id, v), r[2]])
+		var gift := " 🎁" if r.size() > 4 and r[4] else ""
+		lines.append("%s %s%s   %s%s   +%d" % [medal, _team_mark(id), Net.name_of(id), _format(game_id, v), gift, r[2]])
 	var text := "\n".join(lines)
 	if practice:
 		text = _practice_record(my_value)
+	elif _team_on():
+		# 팀전: 팀 총점도 함께
+		var sums := _team_totals()
+		text += "\n\n%s %d  :  %s %d" % [TEAM_NAMES[0], sums[0], TEAM_NAMES[1], sums[1]]
 	_arena_label(text, Rect2(20, 140, 680, 700), 40)
 	# 내가 1등이면 축하
 	var ranks: Array = data["ranks"]
@@ -436,6 +529,23 @@ func _show_final(data: Dictionary) -> void:
 	if practice:
 		text = "🎉 연습 끝!\n총 %d판을 했어요" % order.size()
 		Sfx.play("win")
+	elif _team_on():
+		# 팀전: 팀 총점이 높은 팀이 우승 (같으면 무승부)
+		var sums := _team_totals()
+		var i_won := false
+		if sums[0] == sums[1]:
+			text = "🤝 무승부!\n\n"
+		else:
+			var win_team := 0 if sums[0] > sums[1] else 1
+			i_won = teams.get(my_id, -1) == win_team
+			text = "🏆 %s 우승!\n\n" % TEAM_NAMES[win_team]
+		text += "%s %d점  :  %s %d점\n\n" % [TEAM_NAMES[0], sums[0], TEAM_NAMES[1], sums[1]]
+		for id in ids:
+			text += "%s%s  %d점\n" % [_team_mark(id), Net.name_of(id), totals[id]]
+		Sfx.play("win" if i_won else "lose")
+		if i_won:
+			for k in range(6):
+				fx.burst(Vector2(randf_range(120, 600), randf_range(300, 800)), Color.from_hsv(randf(), 0.7, 1.0), 16, 420.0)
 	else:
 		var best: int = totals[ids[0]] if ids.size() > 0 else 0
 		var winners := []

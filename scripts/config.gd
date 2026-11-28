@@ -153,6 +153,8 @@ const PARTY_WAIT_EXTRA := 4.0         # 방장이 모두의 기록을 기다리�
 const PARTY_FAIL := 999999.0          # 실패(부정 출발 등)의 기록 값
 const PARTY_PENALTY := 1.0            # 틀리게 누르면 기록에 더해지는 시간(초)
 const PARTY_TOUCH_MIN := 150.0        # 누르는 버튼과 칸의 최소 크기(px)
+const PARTY_HELP_TIME := 0.15         # 🎁 꼴찌 도움: 시간 게임은 기록을 이만큼(15%) 짧게 쳐 준다
+const PARTY_HELP_COUNT := 0.2         # 🎁 꼴찌 도움: 세는 게임은 기록을 이만큼(20%) 많게 쳐 준다
 
 # 미니게임 목록. id → 이름, 규칙 한 줄, 아이콘, 제한 시간(초), 기록이 작을수록 좋은지(low)
 const PARTY_GAMES := {

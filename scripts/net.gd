@@ -44,6 +44,9 @@ var match_players := {}   # 지금 판을 시작할 때 있던 사람들 {아이
 var match_seed := 0       # 판마다 바뀌는 난수 씨앗
 var match_mode := "blocks"  # 지금 판의 놀이 종류: "blocks"(블록 대전), "hidden"(숨은그림 찾기)
 var hidden_run_score := 0   # 숨은그림 찾기: 이어서 하는 동안 쌓인 총점
+var match_options := {}      # 판을 시작할 때 방장이 정한 설정 (순발력 대결: 판 수 등)
+# 순발력 설정 (이 폰에 저장). rounds: 판 수, off: 뺀 미니게임, team: 팀전, help: 꼴찌 도움
+var party_settings := {"rounds": 5, "off": [], "team": false, "help": true}
 var in_room := false
 var is_host := false
 var last_message := ""    # 로비로 돌아갔을 때 보여 줄 안내 (예: 방이 닫혔어요)
@@ -75,6 +78,8 @@ func _load_name() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
 		my_name = cfg.get_value("player", "name", "")
+		for key in party_settings:
+			party_settings[key] = cfg.get_value("party_settings", key, party_settings[key])
 	if my_name.is_empty():
 		my_name = "플레이어%d" % randi_range(1, 99)
 
@@ -284,11 +289,13 @@ func _set_players(list: Dictionary) -> void:
 func start_match(mode: String = "blocks") -> void:
 	if not is_host or players.size() < 2:
 		return
-	_begin.rpc(randi(), players, mode)
+	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
+	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})
 
 
 @rpc("authority", "reliable", "call_local")
-func _begin(seed_value: int, list: Dictionary, mode: String) -> void:
+func _begin(seed_value: int, list: Dictionary, mode: String, options: Dictionary) -> void:
+	match_options = options
 	match_seed = seed_value
 	match_players = list
 	match_mode = mode if MODE_SCENES.has(mode) else "blocks"
@@ -300,6 +307,7 @@ func start_practice(mode: String = "blocks") -> void:
 	leave()
 	match_seed = randi()
 	match_players = {my_id(): my_name}
+	match_options = party_settings.duplicate(true) if mode == "party" else {}
 	match_mode = mode
 	get_tree().change_scene_to_file(MODE_SCENES[mode])
 
@@ -395,3 +403,12 @@ func _party(id: int, kind: String, data: Dictionary) -> void:
 	if kind != "result" and multiplayer.get_remote_sender_id() != 1 and multiplayer.get_remote_sender_id() != 0:
 		return
 	party_msg.emit(id, kind, data)
+
+
+# 순발력 설정을 이 폰에 저장한다
+func save_party_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	for key in party_settings:
+		cfg.set_value("party_settings", key, party_settings[key])
+	cfg.save(SETTINGS_PATH)

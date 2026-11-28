@@ -39,6 +39,7 @@ func _ready() -> void:
 	_build_host()
 	_build_search()
 	_build_guest()
+	_build_party_settings()
 
 	Net.players_changed.connect(_refresh_players)
 	Net.room_found.connect(_on_room_found)
@@ -125,15 +126,22 @@ func _build_main() -> void:
 	name_row.add_child(_name_edit)
 	box.add_child(name_row)
 
-	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 118
-	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 118
+	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 106
+	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 106
 	# 혼자 하는 놀이 세 가지 (화면에 다 들어가게 버튼 높이를 조금 줄임)
 	for b in [
 		_button(box, "🎮 블록 혼자 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
 		_button(box, "🖼 숨은그림 찾기", _on_hidden_pressed, Color("#6a5a3d")),
-		_button(box, "⚡ 순발력 연습", func(): Net.start_practice("party"), Color("#7a4a3a")),
 	]:
-		b.custom_minimum_size.y = 118
+		b.custom_minimum_size.y = 106
+	# 순발력 연습 + 옆에 ⚙ 설정 버튼
+	var party_row := HBoxContainer.new()
+	party_row.add_theme_constant_override("separation", 12)
+	box.add_child(party_row)
+	var pb := _button(party_row, "⚡ 순발력 연습", func(): Net.start_practice("party"), Color("#7a4a3a"))
+	pb.custom_minimum_size = Vector2(478, 106)
+	var sb := _button(party_row, "⚙", func(): _open_party_settings("main"), Color("#4a4f63"))
+	sb.custom_minimum_size = Vector2(110, 106)
 
 	_main_message = _title(box, "", 30)
 	var help := _title(box, "같이 하려면 한 명이 핫스팟을 켜고\n다른 사람은 그 와이파이에 연결해요", 26)
@@ -170,7 +178,12 @@ func _build_host() -> void:
 	_start_button = _button(box, "▶ 블록 대전", func(): Net.start_match("blocks"), Color("#3d6a4f"))
 	_hidden_start_button = _button(box, "▶ 숨은그림 대결", func(): Net.start_match("hidden"), Color("#6a5a3d"))
 	_party_start_button = _button(box, "▶ 순발력 대결", func(): Net.start_match("party"), Color("#7a4a3a"))
+	_button(box, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
 	_button(box, "나가기", _on_leave_pressed, Color("#5a3d3d"))
+	# 버튼이 많아서 화면에 다 들어가게 높이를 줄인다
+	for c in box.get_children():
+		if c is Button:
+			c.custom_minimum_size.y = 108
 
 
 # ─── 방 찾기 화면 ───
@@ -281,3 +294,110 @@ func _on_leave_pressed() -> void:
 func _on_hidden_pressed() -> void:
 	Net.hidden_run_score = 0
 	Net.start_practice("hidden")
+
+
+# ─── 순발력 설정 화면 ───
+# 판 수(3·5·7), 팀전, 꼴찌 도움, 나올 미니게임 켜고 끄기. 이 폰에 저장되고,
+# 방장이면 대결을 시작할 때 모두에게 이 설정이 전해진다.
+
+var _ps_back := "main"           # 뒤로 누르면 돌아갈 화면
+var _ps_rounds: Button
+var _ps_team: Button
+var _ps_help: Button
+var _ps_note: Label
+var _ps_games := {}              # 미니게임 이름표 → 켜고 끄는 버튼
+const PS_MIN_GAMES := 3          # 최소한 켜 두어야 하는 미니게임 수
+
+
+func _build_party_settings() -> void:
+	var box := _new_page("party_settings")
+	box.add_theme_constant_override("separation", 16)
+	_title(box, "⚙ 순발력 설정", 48)
+	_ps_rounds = _button(box, "", _ps_cycle_rounds, Color("#3a4a78"))
+	_ps_team = _button(box, "", _ps_toggle_team, Color("#3a4a78"))
+	_ps_help = _button(box, "", _ps_toggle_help, Color("#3a4a78"))
+	for b in [_ps_rounds, _ps_team, _ps_help]:
+		b.custom_minimum_size.y = 96
+		b.add_theme_font_size_override("font_size", 34)
+	_title(box, "나올 미니게임 (눌러서 켜고 끄기)", 26)
+	# GridContainer: 칸을 정해진 열 수로 줄 맞춰 놓아 주는 상자
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	box.add_child(grid)
+	for id in Config.PARTY_GAMES:
+		var info: Dictionary = Config.PARTY_GAMES[id]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(193, 84)
+		b.add_theme_font_size_override("font_size", 22)
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.focus_mode = Control.FOCUS_NONE
+		b.pressed.connect(_ps_toggle_game.bind(id))   # bind: 누른 게임 이름표를 함께 넘긴다
+		grid.add_child(b)
+		_ps_games[id] = b
+	_ps_note = _title(box, "", 26)
+	_ps_note.modulate = Color(1, 0.85, 0.5)
+	var back := _button(box, "뒤로", func(): _show(_ps_back), Color("#5a3d3d"))
+	back.custom_minimum_size.y = 96
+
+
+func _open_party_settings(back: String) -> void:
+	_ps_back = back
+	_ps_note.text = ""
+	_ps_refresh()
+	_show("party_settings")
+
+
+func _ps_refresh() -> void:
+	var s: Dictionary = Net.party_settings
+	_ps_rounds.text = "판 수: %d판" % int(s["rounds"])
+	_ps_team.text = "팀전 (4명 이상 짝수): %s" % ("켬" if s["team"] else "끔")
+	_ps_help.text = "🎁 꼴찌 도움: %s" % ("켬" if s["help"] else "끔")
+	for id in _ps_games:
+		var b: Button = _ps_games[id]
+		var on: bool = not s["off"].has(id)
+		var info: Dictionary = Config.PARTY_GAMES[id]
+		b.text = "%s %s" % [info["icon"], info["name"]]
+		for state in ["normal", "hover", "pressed"]:
+			var st := StyleBoxFlat.new()
+			st.bg_color = Color("#3d6a4f") if on else Color("#33363f")
+			st.set_corner_radius_all(16)
+			b.add_theme_stylebox_override(state, st)
+		b.modulate = Color.WHITE if on else Color(1, 1, 1, 0.45)
+
+
+func _ps_cycle_rounds() -> void:
+	var order := [3, 5, 7]
+	var now := order.find(int(Net.party_settings["rounds"]))
+	Net.party_settings["rounds"] = order[(now + 1) % order.size()]
+	Net.save_party_settings()
+	_ps_refresh()
+
+
+func _ps_toggle_team() -> void:
+	Net.party_settings["team"] = not Net.party_settings["team"]
+	Net.save_party_settings()
+	_ps_note.text = "팀전은 4명 이상, 짝수일 때만 돼요 (아니면 개인전)" if Net.party_settings["team"] else ""
+	_ps_refresh()
+
+
+func _ps_toggle_help() -> void:
+	Net.party_settings["help"] = not Net.party_settings["help"]
+	Net.save_party_settings()
+	_ps_note.text = "총점 꼴찌는 다음 판 기록이 조금 좋아져요" if Net.party_settings["help"] else ""
+	_ps_refresh()
+
+
+func _ps_toggle_game(id: String) -> void:
+	var off: Array = Net.party_settings["off"]
+	if off.has(id):
+		off.erase(id)
+	else:
+		if Config.PARTY_GAMES.size() - off.size() <= PS_MIN_GAMES:
+			_ps_note.text = "미니게임은 %d개 이상 켜 두어야 해요" % PS_MIN_GAMES
+			return
+		off.append(id)
+	_ps_note.text = ""
+	Net.save_party_settings()
+	_ps_refresh()

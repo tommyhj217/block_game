@@ -31,6 +31,8 @@ signal party_msg(id: int, kind: String, data: Dictionary)  # 순발력 대결: �
 signal kingdom_msg(id: int, kind: String, data: Dictionary)  # 왕국 대전: 준비·카드 놓기·감정 표현 같은 소식
 signal kingdom_state(state: Array)                           # 왕국 대전: 방장이 보낸 판 모습
 signal land_msg(id: int, kind: String, data: Dictionary)     # 영토 작전: 명령·공개·다시 하기 같은 소식
+signal game_msg(id: int, kind: String, data: Dictionary)     # 상자 따먹기·색칠 대전: 소식
+signal game_state(data: Array)                               # 색칠 대전: 방장이 보낸 판 모습
 
 const GAME_SCENE := "res://scenes/game.tscn"
 const HIDDEN_SCENE := "res://scenes/hidden.tscn"
@@ -38,7 +40,10 @@ const HIDDEN_SCENE := "res://scenes/hidden.tscn"
 const PARTY_SCENE := "res://scenes/party.tscn"
 const KINGDOM_SCENE := "res://scenes/kingdom.tscn"
 const LAND_SCENE := "res://scenes/land.tscn"
-const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE, "land": LAND_SCENE}
+const DOTS_SCENE := "res://scenes/dots.tscn"
+const PAINT_SCENE := "res://scenes/paint.tscn"
+const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE,
+		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -296,6 +301,8 @@ func start_match(mode: String = "blocks") -> void:
 		return
 	if (mode == "kingdom" or mode == "land") and players.size() != 2:
 		return   # 왕국 대전·영토 작전은 1:1만
+	if (mode == "dots" or mode == "paint") and players.size() > 4:
+		return   # 상자 따먹기·색칠 대전은 4명까지
 	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
 	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})
 
@@ -449,6 +456,36 @@ func send_land(kind: String, data: Dictionary) -> void:
 @rpc("any_peer", "reliable")
 func _land(kind: String, data: Dictionary) -> void:
 	land_msg.emit(multiplayer.get_remote_sender_id(), kind, data)
+
+
+# ─── 상자 따먹기·색칠 대전 공용 ───
+# game_msg: 꼭 도착해야 하는 소식 (모두에게, 나에게는 안 옴)
+# game_state: 방장이 자주 보내는 판 모습 (빠른 방식, 가끔 빠져도 됨)
+func send_game(kind: String, data: Dictionary) -> void:
+	if in_room:
+		_game.rpc(kind, data)
+
+
+@rpc("any_peer", "reliable")
+func _game(kind: String, data: Dictionary) -> void:
+	game_msg.emit(multiplayer.get_remote_sender_id(), kind, data)
+
+
+func send_game_state(data: Array) -> void:
+	if in_room and is_host:
+		_game_state.rpc(data)
+
+
+@rpc("authority", "unreliable_ordered")
+func _game_state(data: Array) -> void:
+	game_state.emit(data)
+
+
+# 이 대결의 자리 순서 (아이디 작은 순 = 방장이 0번). 최대 max_seats명
+func seat_ids(max_seats: int) -> Array:
+	var ids: Array = match_players.keys()
+	ids.sort()
+	return ids.slice(0, max_seats)
 
 
 # 순발력 설정을 이 폰에 저장한다

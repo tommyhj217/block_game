@@ -44,6 +44,16 @@
 - 새 미니게임 추가: `PARTY_GAMES`에 한 줄, `party_game.gd`에 `_<id>_start`(필요하면 `_update`)를 만들고 `_start_game`·`_update_game`·`_format`에 연결, 끝나면 `_finish(기록)`.
 - 시험: `C:/Claude_code_tests/block_battle/test_party.gd` (`-- solo` / 창 여럿: `-- host <인원> [team]`, `-- guest <인원> [team] <이름표>`), 설정 화면: `test_party_settings.gd`.
 
+## 📦 점 잇기 상자 따먹기 (차례대로, 2~4명)
+- 기획은 [docs/easy_games_plan.md](docs/easy_games_plan.md) (🎨 색칠 대전과 함께). 두 점 사이에 선 하나씩, 네 번째 변을 그으면 상자를 따고 한 번 더. 판 크기 작게 4×4·보통 5×6·크게 6×8.
+- `scripts/dots_rules.gd` (`DotsRules`): 선 번호(가로선 먼저 `r*w+c`, 그다음 세로선), `play(선)`, `is_risky`(세 번째 변), `completes`, 사건(line, turn, end). 차례 20초(`TURN_TIME`).
+- `scripts/dots_ai.gd` (`DotsAI`): 쉬움(가끔 땀)·보통(따기 → 안전한 선 → 가장 적게 내주기)·어려움(+ 마지막 두 칸 넘기기 `_double_deal`, 남은 곳이 모두 3칸 이상 연쇄일 때만).
+- `scripts/dots_view.gd` (`DotsView`): 종이·점·선(쭉 그어짐)·딴 상자(톡 커짐)·방금 그은 선 반짝·미리 보기(위험하면 빨강 + "⚠ 상자를 내줘요", 켜고 끄기 저장 `[dots] hints`).
+- `scripts/dots_game.gd`, `scenes/dots.tscn`: 누르고 있으면 가장 가까운 선 미리 보기, 떼면 긋기. 시간 초과는 보통 AI가 대신 둠. 나간 사람 자리도 방장이 AI로 둠.
+- 연결(`Net.send_game` / `game_msg`): 손님 "hello" → 방장이 판 크기 골라 ▶ 시작 "go"{size, first} → 손님 "pick"{n, e} → 방장 확인 후 "move"{n, e} → 모두 같은 순서로 긋기. "again". 자리 순서는 `Net.seat_ids(4)`.
+- `scripts/game_ui.gd` (`GameUI`): 큰 버튼, 글자, 사람 칩 줄(`draw_chips`), 진동 — 상자 따먹기·색칠 대전 공용.
+- 시험: `test_dots_rules.gd`(규칙·AI 세기), `test_dots_ui.gd`(미리 보기·긋기·위험 표시·끝), `test_dots_net.gd`(창 두 개, 두 폰 판 해시 비교).
+
 ## 🗺️ 영토 작전 (1:1 동시 명령 전략)
 - 기획(왜 이 게임인지, 땅 종류, 전투 계산, 안개, AI, 연결)은 [docs/land_plan.md](docs/land_plan.md). 두 사람이 30초 동안 **동시에 몰래** 작전을 짜고, 둘 다 완료하면 한꺼번에 공개·실행한다. 운 없이 계산만으로 싸운다.
 - `scripts/land_rules.gd` (`LandRules`): 지도 19곳(점대칭, 땅 종류는 씨앗으로 섞음, 가운데 💎), 수입, 안개(`visible`), 명령 확인(`sanitize`), 동시 실행(`resolve`: 증원 → 출발 → 같은 길에서 마주치면 충돌 → 도착한 곳에서 싸움), 승패(수도 점령 / 12라운드 뒤 땅 수 → 병사 수). 전투: 힘 = 병사 × 배수(공격 100, 기습 150, 방어는 땅 배수, 철벽 ×2), 살아남음 = 병사 × (1등 힘 − 2등 힘) ÷ 1등 힘 올림. **정수만** 써서 두 폰 결과가 같다.

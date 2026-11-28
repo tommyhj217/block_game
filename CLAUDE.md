@@ -37,7 +37,7 @@
 - `Net.match_mode`("blocks"/"hidden")로 어느 화면을 열지 정한다.
 
 ## 순발력 대결 (미니게임 모음)
-- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기, 💣 폭탄 오래 참기. 한 대결은 기본 5판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7, 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
+- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기(비슷한 색·중간에 색 바뀜), 💣 심지 폭탄(보이는 심지, 닿기 직전에 누르기). 한 대결은 기본 5판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7, 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
 - 진행: 진행 담당(방장, 혼자 할 때는 나)이 `Net.send_party("round")` → 각자 게임 후 `"result"`(기록) → 진행 담당이 순위·점수(`PARTY_POINTS`)를 `"round_end"`로 → 마지막에 `"final"`. 기록을 `PARTY_WAIT_EXTRA`초 넘게 못 받으면 실패로 처리.
 - 판 번호마다 같은 난수 씨앗(`match_seed + 판×7919`)이라 숫자 배치·초록불 시각·두더지 순서가 모두에게 같다.
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.

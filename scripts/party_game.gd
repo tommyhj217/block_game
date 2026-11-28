@@ -17,7 +17,10 @@ const BOMB := "💣"
 const GOLD := "🌟"           # 두더지 잡기의 황금 두더지 (3점)
 const FRUITS := ["🍎", "🍊", "🍌", "🍇", "🍓", "🍑"]   # 과일 받기
 # 색 풍선 터뜨리기: 색 이름 → 색
-const BALLOON_COLORS := {"빨간": Color("#e63946"), "파란": Color("#3a86ff"), "노란": Color("#ffbe0b"), "초록": Color("#2a9d55")}
+const BALLOON_COLORS := {"빨간": Color("#e63946"), "주황": Color("#f4845f"), "파란": Color("#3a86ff"), "하늘": Color("#7cc6fe"), "노란": Color("#ffbe0b"), "초록": Color("#2a9d55"), "연두": Color("#8ac926")}
+const BALLOON_TARGETS := ["빨간", "파란", "노란", "초록"]   # 터뜨릴 색은 이 중에서
+# 터뜨릴 색마다 헷갈리게 섞는 비슷한 색
+const BALLOON_LOOKALIKE := {"빨간": "주황", "파란": "하늘", "노란": "주황", "초록": "연두"}
 # 글자 색 맞히기에 쓰는 색 이름과 색
 const STROOP := {"빨강": Color("#e63946"), "파랑": Color("#3a86ff"), "노랑": Color("#ffbe0b"), "초록": Color("#2a9d55")}
 # 같은 그림 찾기에 쓰는 그림 묶음 (비슷한 것끼리 섞여서 헷갈리게)
@@ -618,7 +621,7 @@ func _format(id: String, v: float) -> String:
 		"five": return "±%.2f초" % v
 		"slider": return "오차 %d" % int(round(v))
 		"catch", "balloon": return "%d개" % int(v)
-		"chicken": return "%.2f초 참음" % v
+		"chicken": return "남은 심지 %d" % int(round(v))
 		_: return "%.3f초" % v if v < 1.0 else "%.2f초" % v
 
 
@@ -1250,43 +1253,80 @@ func _catch_update(delta: float) -> void:
 	g["falling"] = keep
 
 
-# ─── 🎈 색 풍선 터뜨리기 ───
-# 아래에서 올라오는 풍선 중 정해진 색만 터뜨린다. 다른 색을 누르면 -1. 기록 = 점수.
+# ─── 🎈 색 풍선 터뜨리기 (어려운 판) ───
+# 아래에서 올라오는 풍선 중 정해진 색만 터뜨린다. 다른 색을 누르면 -2.
+# 어렵게 하는 것: 비슷한 색(빨강·주황, 파랑·하늘)이 섞여 나오고, 갈수록 빠르고 많아지며,
+# 중간(5초)에 터뜨릴 색이 바뀐다. 기록 = 점수.
+const BALLOON_SWITCH_AT := 5.0      # 이 시간(초)에 터뜨릴 색이 바뀐다
+const BALLOON_WRONG := 2            # 다른 색을 누르면 빼는 점수
+
 func _balloon_start() -> void:
-	var names: Array = BALLOON_COLORS.keys()
-	var target: String = names[rng.randi_range(0, names.size() - 1)]
-	g["target"] = target
+	var targets: Array = BALLOON_TARGETS
+	var first: String = targets[rng.randi_range(0, targets.size() - 1)]
+	var second := first
+	while second == first:
+		second = targets[rng.randi_range(0, targets.size() - 1)]
+	g["targets"] = [first, second]
+	g["target"] = first
 	g["score"] = 0
-	var title := _arena_label("%s 풍선만!" % target, Rect2(0, 0, 720, 100), 60, BALLOON_COLORS[target])
-	title.add_theme_color_override("font_outline_color", Color.WHITE)
-	title.add_theme_constant_override("outline_size", 6)
+	g["title"] = _arena_label("", Rect2(0, 0, 720, 100), 60)
+	g["title"].add_theme_color_override("font_outline_color", Color.WHITE)
+	g["title"].add_theme_constant_override("outline_size", 6)
+	_balloon_set_title()
 	g["score_label"] = _arena_label("0개", Rect2(0, 90, 720, 70), 40)
+	# 언제, 어디서, 무슨 색이 올라올지 미리 정한다 (모두 같은 순서)
+	var names: Array = BALLOON_COLORS.keys()
 	var spawns := []
 	var t := 0.1
 	var limit: float = Config.PARTY_GAMES["balloon"]["limit"]
-	while t < limit - 0.8:
+	while t < limit - 0.6:
 		var p := t / limit
-		var color_name: String = target if rng.randf() < 0.4 else names[rng.randi_range(0, names.size() - 1)]
-		spawns.append({"at": t, "x": rng.randf_range(90, 630), "speed": lerpf(260, 480, p) * rng.randf_range(0.85, 1.2), "color": color_name})
-		t += lerpf(0.42, 0.22, p) * rng.randf_range(0.8, 1.2)
+		var now_target: String = first if t < BALLOON_SWITCH_AT else second
+		var color_name: String
+		var r := rng.randf()
+		if r < 0.28:
+			color_name = now_target                       # 맞는 색
+		elif r < 0.55:
+			color_name = BALLOON_LOOKALIKE[now_target]    # 헷갈리는 비슷한 색
+		else:
+			color_name = names[rng.randi_range(0, names.size() - 1)]
+		spawns.append({"at": t, "x": rng.randf_range(80, 640), "speed": lerpf(340, 640, p) * rng.randf_range(0.85, 1.25),
+				"color": color_name, "sway": rng.randf_range(10, 30)})
+		t += lerpf(0.3, 0.15, p) * rng.randf_range(0.8, 1.2)   # 갈수록 더 자주
 	g["spawns"] = spawns
 	g["flying"] = []
+	g["switched"] = false
+
+
+func _balloon_set_title() -> void:
+	var target: String = g["target"]
+	var title: Label = g["title"]
+	title.text = "%s 풍선만!" % target
+	title.add_theme_color_override("font_color", BALLOON_COLORS[target])
 
 
 func _balloon_update(delta: float) -> void:
+	# 중간에 터뜨릴 색이 바뀐다
+	if not g["switched"] and phase_time >= BALLOON_SWITCH_AT:
+		g["switched"] = true
+		g["target"] = g["targets"][1]
+		_balloon_set_title()
+		fx.flash(Rect2(ARENA_RECT.position, Vector2(720, 120)), Color(1, 1, 1, 0.5), 0.4)
+		fx.float_text("색이 바뀌었어요!", _arena_pos(Vector2(360, 260)), Color.WHITE, 56, 1.2)
+		Sfx.play("level")
 	var spawns: Array = g["spawns"]
 	while not spawns.is_empty() and spawns[0]["at"] <= phase_time:
 		var s: Dictionary = spawns.pop_front()
 		var color: Color = BALLOON_COLORS[s["color"]]
-		var info := {"x": s["x"], "y": 1080.0, "speed": s["speed"], "color": s["color"], "alive": true}
-		var b := _arena_button("", Rect2(Vector2(s["x"] - 70, 1080 - 80), Vector2(140, 160)), color, 40, func(): _balloon_tap(info))
+		var info := {"x": s["x"], "y": 1080.0, "speed": s["speed"], "sway": s["sway"], "color": s["color"], "alive": true}
+		var b := _arena_button("", Rect2(Vector2(s["x"] - 55, 1080 - 65), Vector2(110, 130)), color, 40, func(): _balloon_tap(info))
 		# 풍선 모양: 아주 둥근 모서리
 		for state in ["normal", "hover", "pressed", "disabled"]:
 			var st: StyleBoxFlat = b.get_theme_stylebox(state)
-			st.corner_radius_top_left = 70
-			st.corner_radius_top_right = 70
-			st.corner_radius_bottom_left = 60
-			st.corner_radius_bottom_right = 60
+			st.corner_radius_top_left = 55
+			st.corner_radius_top_right = 55
+			st.corner_radius_bottom_left = 48
+			st.corner_radius_bottom_right = 48
 		info["button"] = b
 		g["flying"].append(info)
 	var keep := []
@@ -1295,8 +1335,8 @@ func _balloon_update(delta: float) -> void:
 			continue
 		f["y"] = float(f["y"]) - float(f["speed"]) * delta
 		var b: Button = f["button"]
-		b.position = Vector2(float(f["x"]) - 70 + sin(float(f["y"]) * 0.02) * 12.0, float(f["y"]) - 80)
-		if float(f["y"]) < 150:
+		b.position = Vector2(float(f["x"]) - 55 + sin(float(f["y"]) * 0.025) * float(f["sway"]), float(f["y"]) - 65)
+		if float(f["y"]) < 170:
 			b.queue_free()   # 위로 날아가 버렸다
 		else:
 			keep.append(f)
@@ -1314,51 +1354,113 @@ func _balloon_tap(info: Dictionary) -> void:
 		fx.burst(at, BALLOON_COLORS[info["color"]], 14, 300.0)
 		Sfx.play("drop", 1.6, -4.0)
 	else:
-		g["score"] = int(g["score"]) - 1
-		fx.float_text("-1", at, Color("#ff6b6b"), 52)
+		g["score"] = int(g["score"]) - BALLOON_WRONG
+		fx.float_text("-%d" % BALLOON_WRONG, at, Color("#ff6b6b"), 52)
 		Sfx.play("block", 0.7, -4.0)
 	g["score_label"].text = "%d개" % maxi(int(g["score"]), 0)
 	b.queue_free()
 
 
-# ─── 💣 폭탄 오래 참기 ───
-# 언제 터질지 모르는 폭탄. 터지기 전에 눌러야 하고, 늦게 누를수록 좋다. 터지면 실패.
-# 모두 같은 순간에 터진다 (같은 난수 씨앗).
+# ─── 💣 심지 폭탄 ───
+# 불붙은 심지가 폭탄 쪽으로 타들어 간다. 불꽃이 폭탄에 닿기 "직전"에 누르면 이긴다.
+# 남은 심지가 짧을수록 좋은 기록, 닿아 버리면 펑(실패).
+# 불꽃 속도가 중간중간 바뀌어서(빨라졌다 느려졌다) 끝까지 긴장된다. 모두 같은 속도 (같은 난수 씨앗).
+const FUSE_START := Vector2(60, 200)     # 심지 시작 (게임 자리 좌표)
+const FUSE_LEN := 1.0                    # 심지 길이를 1로 보고 0까지 줄어든다
+
 func _chicken_start() -> void:
-	g["boom_at"] = rng.randf_range(3.5, 9.0)
+	# 심지가 타는 속도 구간: [언제부터(초), 1초에 타는 양]. 평균 4~7초쯤 걸리게
+	var pieces := []
+	var t := 0.0
+	while t < 12.0:
+		pieces.append([t, rng.randf_range(0.08, 0.32)])
+		t += rng.randf_range(0.6, 1.4)
+	g["pieces"] = pieces
+	g["left"] = FUSE_LEN        # 남은 심지 (1 → 0)
 	g["done"] = false
-	_arena_label("늦게 누를수록 이겨요. 하지만 터지면 끝!", Rect2(20, 0, 680, 120), 36, Color("#ffd84a"))
-	g["bomb"] = _arena_label(BOMB, Rect2(160, 160, 400, 400), 300)
-	g["clock"] = _arena_label("0.0초", Rect2(0, 560, 720, 100), 60)
-	_arena_button("지금 멈춰!", Rect2(110, 700, 500, 260), Color("#2a9d55"), 72, _chicken_tap)
+	g["pause"] = 0.0
+	_arena_label("불꽃이 폭탄에 닿기 직전에 눌러요!\n남은 심지가 짧을수록 이겨요", Rect2(20, 0, 680, 140), 34, Color("#ffd84a"))
+	# 심지 길: 왼쪽 위에서 구불구불 내려와 폭탄에 닿는다
+	var path := PackedVector2Array()
+	for i in range(41):
+		var k := i / 40.0
+		path.append(Vector2(lerpf(80, 560, k), 230 + sin(k * TAU * 1.5) * 70 + k * 240))
+	g["path"] = path
+	var line := Line2D.new()      # 심지 (회색 선)
+	line.points = path
+	line.width = 14
+	line.default_color = Color("#c9b79c")
+	arena.add_child(line)
+	g["line"] = line
+	g["bomb"] = _arena_label(BOMB, Rect2(500, 400, 240, 240), 190)
+	g["spark"] = _arena_label("🔥", Rect2(0, 0, 90, 90), 60)
+	g["left_label"] = _arena_label("", Rect2(0, 680, 720, 70), 44)
+	_arena_button("지금 멈춰!", Rect2(110, 770, 500, 210), Color("#2a9d55"), 72, _chicken_tap)
+	_chicken_draw()
+
+
+# 지금 시각에 1초에 타는 양
+func _chicken_speed(t: float) -> float:
+	var speed: float = 0.15
+	for p in g["pieces"]:
+		if float(p[0]) <= t:
+			speed = float(p[1])
+	return speed
+
+
+# 남은 심지만큼 선을 그리고 불꽃을 끝에 놓는다
+func _chicken_draw() -> void:
+	var path: PackedVector2Array = g["path"]
+	var burned := 1.0 - float(g["left"])          # 탄 비율
+	var start := int(burned * (path.size() - 1))
+	var rest := PackedVector2Array()
+	for i in range(start, path.size()):
+		rest.append(path[i])
+	var line: Line2D = g["line"]
+	line.points = rest
+	var spark: Label = g["spark"]
+	var tip: Vector2 = path[mini(start, path.size() - 1)]
+	spark.position = tip - Vector2(45, 55)
+	g["left_label"].text = "남은 심지 %d" % int(round(float(g["left"]) * 100))
 
 
 func _chicken_update() -> void:
-	var t := phase_time
-	var bomb: Label = g["bomb"]
+	if g.get("boom_at", -1.0) >= 0.0:
+		# 터진 모습을 잠깐 보여 준 뒤 실패로 마감
+		if phase_time - float(g["boom_at"]) >= 1.0:
+			g["boom_at"] = -1.0
+			_finish(Config.PARTY_FAIL)
+		return
 	if g["done"]:
 		return
-	g["clock"].text = "%.1f초" % t
-	# 시간이 갈수록 폭탄이 더 떨린다 (언제 터질지는 알려 주지 않음)
-	var shake := minf(t * 1.6, 14.0)
-	bomb.position = Vector2(160 + randf_range(-shake, shake), 160 + randf_range(-shake, shake))
-	if t >= float(g["boom_at"]):
+	var dt := get_process_delta_time()
+	g["left"] = maxf(float(g["left"]) - _chicken_speed(phase_time) * dt, 0.0)
+	# 불꽃이 깜빡깜빡
+	g["spark"].scale = Vector2.ONE * (1.0 + 0.15 * sin(phase_time * 30.0))
+	_chicken_draw()
+	# 폭탄이 불꽃이 가까워질수록 떨린다
+	var shake := (1.0 - float(g["left"])) * 8.0
+	g["bomb"].position = Vector2(500 + randf_range(-shake, shake), 400 + randf_range(-shake, shake))
+	if float(g["left"]) <= 0.0:
 		g["done"] = true
-		bomb.text = "💥"
-		fx.burst(_arena_pos(Vector2(360, 360)), Color("#ff8a3d"), 40, 520.0)
+		g["bomb"].text = "💥"
+		g["spark"].text = ""
+		fx.burst(_arena_pos(Vector2(620, 520)), Color("#ff8a3d"), 40, 520.0)
+		fx.float_text("펑!", _arena_pos(Vector2(360, 600)), Color("#ff8a3d"), 90)
 		Sfx.play("hit")
 		_vibrate_soft(200)
-		_finish(Config.PARTY_FAIL)
+		g["boom_at"] = phase_time   # 1초 뒤 실패로 마감 (위에서)
 
 
 func _chicken_tap() -> void:
 	if phase != "play" or g["done"]:
 		return
 	g["done"] = true
-	var t := phase_time
-	fx.float_text("%.2f초 참았다!" % t, _arena_pos(Vector2(360, 380)), Color("#7dffb0"), 56, 1.2)
+	var left := float(g["left"]) * 100.0
+	var word := "아슬아슬!" if left < 5 else ("좋아요" if left < 20 else "너무 일찍!")
+	fx.float_text("%s  남은 심지 %d" % [word, int(round(left))], _arena_pos(Vector2(360, 620)), Color("#7dffb0"), 48, 1.2)
 	Sfx.play("item_get")
-	_finish(t)
+	_finish(left)
 
 
 func _vibrate_soft(ms: int) -> void:

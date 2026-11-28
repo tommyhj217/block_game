@@ -169,8 +169,8 @@ const PARTY_GAMES := {
 	"memory": {"icon": "🧠", "name": "반짝 순서 기억", "rule": "반짝인 칸 5개를 같은 순서로 눌러요! (틀리면 실패)", "limit": 14.0, "low": true},
 	"slider": {"icon": "🎯", "name": "가운데 멈추기", "rule": "움직이는 막대를 초록 선에 딱 멈춰요! (3번)", "limit": 14.0, "low": true},
 	"catch":  {"icon": "🧺", "name": "과일 받기", "rule": "바구니를 움직여 과일을 받아요! 💣는 피해요 (-2)", "limit": 10.0, "low": false},
-	"balloon": {"icon": "🎈", "name": "색 풍선 터뜨리기", "rule": "말한 색 풍선만 터뜨려요! 다른 색은 -1", "limit": 10.0, "low": false},
-	"chicken": {"icon": "💣", "name": "폭탄 오래 참기", "rule": "늦게 누를수록 이겨요. 터지기 전에 눌러요!", "limit": 10.0, "low": false},
+	"balloon": {"icon": "🎈", "name": "색 풍선 터뜨리기", "rule": "말한 색 풍선만! 비슷한 색 조심, 중간에 색이 바뀌어요. 틀리면 -2", "limit": 10.0, "low": false},
+	"chicken": {"icon": "💣", "name": "심지 폭탄", "rule": "불꽃이 폭탄에 닿기 직전에 눌러요! 닿으면 펑", "limit": 14.0, "low": true},
 }
 
 # ─── 네트워크 ───

@@ -962,6 +962,12 @@ func _mole_tap(idx: int, rect: Rect2) -> void:
 # ─── 🐟 몇 마리일까? ───
 # 물고기를 잠깐(2초) 보여 주고 숨긴 뒤 4개 보기에서 수를 고른다. 2문제. 틀리면 실패.
 # 기록 = 보기가 나온 뒤 고르기까지 걸린 시간의 합.
+const COUNT_AREA := Rect2(40, 130, 640, 650)   # 물고기를 놓는 자리 (보기 버튼은 이 아래 640~에 나오지만 그땐 물고기가 숨음)
+const COUNT_COLS := 6                          # 칸 수: 6×6 = 36칸에 9~19마리
+const COUNT_ROWS := 6
+const COUNT_JITTER := 12.0                     # 칸 안에서 흔드는 정도 (줄 맞춰 보이지 않게, 겹치지는 않게)
+const COUNT_REVEAL_TIME := 1.8                 # 틀렸을 때 번호 붙은 물고기를 보여 주는 시간
+
 func _count_start() -> void:
 	g["left"] = 2
 	g["think"] = 0.0
@@ -975,26 +981,37 @@ func _count_new() -> void:
 	g["shown_at"] = phase_time
 	g["asking"] = false
 	_arena_label("몇 마리일까?  (남은 %d)" % g["left"], Rect2(0, 0, 720, 80), 36, Color("#cccccc"))
-	# 물고기를 겹치지 않게 흩뿌린다 (모두 같은 자리)
+	# 물고기를 6×6 칸 중 n칸에 한 마리씩 놓고 칸 안에서만 살짝 흔든다.
+	# (전에는 무작위 자리라 아주 드물게 두 마리가 겹쳐 한 마리처럼 보일 수 있었다)
+	# 물고기는 모두 같은 🐟 한 종류로 한다. 두 종류가 섞이면 "🐟만 세는 건가?" 헷갈린다.
+	var cells := []
+	for i in range(COUNT_COLS * COUNT_ROWS):
+		cells.append(i)
+	for k in range(cells.size() - 1, 0, -1):   # 칸 순서 섞기 (같은 씨앗이라 모든 폰이 같음)
+		var j := rng.randi_range(0, k)
+		var tmp = cells[k]
+		cells[k] = cells[j]
+		cells[j] = tmp
 	var placed := []
 	for i in range(n):
-		var pos := Vector2.ZERO
-		for attempt in range(30):
-			pos = Vector2(rng.randf_range(60, 660), rng.randf_range(140, 760))
-			var ok := true
-			for q in placed:
-				if pos.distance_to(q) < 95.0:
-					ok = false
-					break
-			if ok:
-				break
+		var cell: int = cells[i]
+		var center := COUNT_AREA.position + Vector2((cell % COUNT_COLS + 0.5) * COUNT_AREA.size.x / COUNT_COLS,
+				(cell / COUNT_COLS + 0.5) * COUNT_AREA.size.y / COUNT_ROWS)
+		var pos := center + Vector2(rng.randf_range(-COUNT_JITTER, COUNT_JITTER), rng.randf_range(-COUNT_JITTER, COUNT_JITTER))
 		placed.append(pos)
-		var fish := _arena_label("🐟" if rng.randf() < 0.8 else "🐠", Rect2(pos - Vector2(50, 50), Vector2(100, 100)), 64)
+		var fish := _arena_label("🐟", Rect2(pos - Vector2(50, 50), Vector2(100, 100)), 64)
 		fish.name = "fish_%d" % i
+	g["fish_pos"] = placed   # 틀렸을 때 다시 보여 주려고 자리를 기억해 둔다
 	g["fish_count"] = n
 
 
 func _count_update() -> void:
+	if g.get("reveal_at", -1.0) >= 0.0:
+		# 틀렸을 때: 번호 붙은 물고기를 잠깐 보여 준 뒤 실패로 마감
+		if phase_time - float(g["reveal_at"]) >= COUNT_REVEAL_TIME:
+			g["reveal_at"] = -1.0
+			_finish(Config.PARTY_FAIL)
+		return
 	# 2초가 지나면 물고기를 숨기고 보기를 보여 준다
 	if not g["asking"] and phase_time - float(g["shown_at"]) >= 2.0:
 		g["asking"] = true
@@ -1026,9 +1043,17 @@ func _count_tap(ok: bool, rect: Rect2) -> void:
 	if phase != "play" or not g["asking"]:
 		return
 	if not ok:
-		fx.float_text("%d마리였어요" % g["answer"], _arena_pos(rect.get_center()), Color("#ff8a8a"), 44, 1.2)
+		# 정답을 말로만 알려 주면 확인할 수 없으니, 물고기를 다시 꺼내 번호를 붙여 보여 준다
+		g["asking"] = false
+		_clear_arena()
+		var placed: Array = g["fish_pos"]
+		for i in range(placed.size()):
+			var pos: Vector2 = placed[i]
+			_arena_label("🐟", Rect2(pos - Vector2(50, 50), Vector2(100, 100)), 64)
+			_arena_label(str(i + 1), Rect2(pos + Vector2(-30, 18), Vector2(60, 40)), 28, Color("#ffd84d"))
+		_arena_label("%d마리였어요" % g["answer"], Rect2(0, 0, 720, 80), 48, Color("#ff8a8a"))
 		Sfx.play("lose")
-		_finish(Config.PARTY_FAIL)
+		g["reveal_at"] = phase_time   # COUNT_REVEAL_TIME 뒤 실패로 마감 (_count_update)
 		return
 	g["think"] = float(g["think"]) + _now() - float(g["ask_at"])
 	Sfx.play("item_get")

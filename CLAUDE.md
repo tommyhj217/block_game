@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×3 칸(영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면의 ▶ 영토 작전·▶ 왕국 대전은 딱 두 명일 때만 보인다.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×4 칸(상자 따먹기·색칠 대전·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전은 2~4명일 때만 보인다.
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)
@@ -53,6 +53,15 @@
 - 연결(`Net.send_game` / `game_msg`): 손님 "hello" → 방장이 판 크기 골라 ▶ 시작 "go"{size, first} → 손님 "pick"{n, e} → 방장 확인 후 "move"{n, e} → 모두 같은 순서로 긋기. "again". 자리 순서는 `Net.seat_ids(4)`.
 - `scripts/game_ui.gd` (`GameUI`): 큰 버튼, 글자, 사람 칩 줄(`draw_chips`), 진동 — 상자 따먹기·색칠 대전 공용.
 - 시험: `test_dots_rules.gd`(규칙·AI 세기), `test_dots_ui.gd`(미리 보기·긋기·위험 표시·끝), `test_dots_net.gd`(창 두 개, 두 폰 판 해시 비교).
+
+## 🎨 땅따먹기 색칠 대전 (실시간, 2~4명, 60초)
+- 각자 동물(🐱🐶🐸🐥)이 0.14초마다 한 칸씩 달리며 지나간 칸을 칠한다. 내 색으로 **빙 둘러싼 곳**(벽에 닿지 않고 다른 사람이 안에 없는 덩어리)은 한꺼번에 내 색. 아이템 💣(5×5 칠하기)·⚡(3초 두 배 속도)·❄️(다른 사람 1.5초 멈춤). 60초 뒤 가장 많이 칠한 사람 승리.
+- `scripts/paint_rules.gd` (`PaintRules`): 판 16×20, `update(delta)`, `set_dir`, `_enclose`(덩어리 나누기), 아이템, `encode`/`decode`(방장 → 손님 판 모습). 숫자는 맨 위 상수.
+- `scripts/paint_ai.gd` (`PaintAI`): 앞 몇 칸 보기 + (보통·어려움) 판 전체 길 찾기로 상대 칸·아이템 찾아가기(`_seek`, 정수 배열이라 빠름).
+- `scripts/paint_view.gd` (`PaintView`): 칠한 칸 톡 번지기(이전 판과 비교), 채우기는 가까운 칸부터 물결, 동물 이어 움직이기·방향 화살표·내 동물 "나", 아이템 통통.
+- `scripts/paint_game.gd`, `scenes/paint.tscn`: 판을 쓱 밀기(손을 떼지 않아도 바로 바뀜) 또는 화살표 4개(`button_down`). 위쪽 색 비율 막대·남은 시간·내 %. 3·2·1, 10초 알림, 마지막 5초 똑딱.
+- 연결: 손님 "hello" → 방장 ▶ 시작 "go"{seed} → 방장이 움직일 때마다 `Net.send_game_state`([encode..., 사건들]) → 손님 "dir"{d} → 끝 "end"{winner}. 나간 사람은 멈춤(`remove_player`).
+- 시험: `test_paint_rules.gd`(이동·벽·둘러싸기·아이템·AI 세기·주고받기), `test_paint_ui.gd`(밀기·화살표·60초·끝), `test_paint_net.gd`(창 두 개, 두 폰 판 해시 비교).
 
 ## 🗺️ 영토 작전 (1:1 동시 명령 전략)
 - 기획(왜 이 게임인지, 땅 종류, 전투 계산, 안개, AI, 연결)은 [docs/land_plan.md](docs/land_plan.md). 두 사람이 30초 동안 **동시에 몰래** 작전을 짜고, 둘 다 완료하면 한꺼번에 공개·실행한다. 운 없이 계산만으로 싸운다.

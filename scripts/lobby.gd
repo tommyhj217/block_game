@@ -14,6 +14,7 @@ var _party_start_button: Button
 var _kingdom_start_button: Button
 var _land_start_button: Button
 var _dots_start_button: Button
+var _paint_start_button: Button
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -139,6 +140,7 @@ func _build_main() -> void:
 	box.add_child(grid)
 	for b in [
 		_button(grid, "📦 상자 따먹기", func(): Net.start_practice("dots"), Color("#8a5a2b")),
+		_button(grid, "🎨 색칠 대전", func(): Net.start_practice("paint"), Color("#7a3f8a")),
 		_button(grid, "🗺️ 영토 작전", func(): Net.start_practice("land"), Color("#3f6f3a")),
 		_button(grid, "⚔️ 왕국 대전", func(): Net.start_practice("kingdom"), Color("#2f5f8a")),
 		_button(grid, "🎮 블록 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
@@ -191,6 +193,7 @@ func _build_host() -> void:
 	_hidden_start_button = _button(grid, "▶ 숨은그림", func(): Net.start_match("hidden"), Color("#6a5a3d"))
 	_party_start_button = _button(grid, "▶ 순발력", func(): Net.start_match("party"), Color("#7a4a3a"))
 	_dots_start_button = _button(grid, "▶ 📦 상자 따먹기", func(): Net.start_match("dots"), Color("#8a5a2b"))
+	_paint_start_button = _button(grid, "▶ 🎨 색칠 대전", func(): Net.start_match("paint"), Color("#7a3f8a"))
 	_land_start_button = _button(grid, "▶ 🗺️ 영토 (1:1)", func(): Net.start_match("land"), Color("#3f6f3a"))
 	_kingdom_start_button = _button(grid, "▶ ⚔️ 왕국 (1:1)", func(): Net.start_match("kingdom"), Color("#2f5f8a"))
 	_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
@@ -298,6 +301,7 @@ func _refresh_players() -> void:
 	_kingdom_start_button.visible = Net.players.size() == 2
 	_land_start_button.visible = Net.players.size() == 2
 	_dots_start_button.visible = can_start and Net.players.size() <= 4   # 상자 따먹기는 2~4명
+	_paint_start_button.visible = can_start and Net.players.size() <= 4  # 색칠 대전도 2~4명
 	var ips := Net.local_ips()
 	_host_info.text = "내 번호: %s" % (", ".join(ips) if not ips.is_empty() else "없음 (와이파이를 확인해요)")
 

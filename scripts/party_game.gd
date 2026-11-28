@@ -14,6 +14,10 @@ const ARENA_RECT := Rect2(0, 220, 720, 1050)   # 미니게임을 하는 자리
 const SETTINGS_PATH := "user://settings.cfg"
 const MOLE := "🐹"
 const BOMB := "💣"
+const GOLD := "🌟"           # 두더지 잡기의 황금 두더지 (3점)
+const FRUITS := ["🍎", "🍊", "🍌", "🍇", "🍓", "🍑"]   # 과일 받기
+# 색 풍선 터뜨리기: 색 이름 → 색
+const BALLOON_COLORS := {"빨간": Color("#e63946"), "파란": Color("#3a86ff"), "노란": Color("#ffbe0b"), "초록": Color("#2a9d55")}
 # 글자 색 맞히기에 쓰는 색 이름과 색
 const STROOP := {"빨강": Color("#e63946"), "파랑": Color("#3a86ff"), "노랑": Color("#ffbe0b"), "초록": Color("#2a9d55")}
 # 같은 그림 찾기에 쓰는 그림 묶음 (비슷한 것끼리 섞여서 헷갈리게)
@@ -500,8 +504,11 @@ func _format(id: String, v: float) -> String:
 		return "실패"
 	match id:
 		"mash": return "%d번" % int(v)
-		"mole": return "%d마리" % int(v)
+		"mole": return "%d점" % int(v)
 		"five": return "±%.2f초" % v
+		"slider": return "오차 %d" % int(round(v))
+		"catch", "balloon": return "%d개" % int(v)
+		"chicken": return "%.2f초 참음" % v
 		_: return "%.3f초" % v if v < 1.0 else "%.2f초" % v
 
 
@@ -521,6 +528,12 @@ func _start_game() -> void:
 		"stroop": _stroop_start()
 		"five": _five_start()
 		"mole": _mole_start()
+		"count": _count_start()
+		"memory": _memory_start()
+		"slider": _slider_start()
+		"catch": _catch_start()
+		"balloon": _balloon_start()
+		"chicken": _chicken_start()
 
 
 func _update_game(delta: float) -> void:
@@ -529,6 +542,12 @@ func _update_game(delta: float) -> void:
 		"mash": _mash_update()
 		"five": _five_update()
 		"mole": _mole_update(delta)
+		"count": _count_update()
+		"memory": _memory_update()
+		"slider": _slider_update()
+		"catch": _catch_update(delta)
+		"balloon": _balloon_update(delta)
+		"chicken": _chicken_update()
 
 
 # 제한 시간이 다 됐을 때: 세는 게임은 센 만큼, 나머지는 실패
@@ -536,6 +555,7 @@ func _time_up() -> void:
 	match game_id:
 		"mash": _finish(float(g.get("count", 0)))
 		"mole": _finish(float(maxi(g.get("hits", 0), 0)))
+		"catch", "balloon": _finish(float(maxi(g.get("score", 0), 0)))
 		_: _finish(Config.PARTY_FAIL)
 
 
@@ -603,7 +623,12 @@ func _mash_update() -> void:
 
 # _input: 모든 입력이 먼저 오는 곳. 연타는 손가락이 닿을 때마다 센다 (여러 손가락 가능)
 func _input(event: InputEvent) -> void:
-	if phase != "play" or game_id != "mash":
+	if phase != "play":
+		return
+	if game_id == "catch":
+		_catch_input(event)
+		return
+	if game_id != "mash":
 		return
 	if event is InputEventScreenTouch and event.pressed:
 		var pad: Button = g["pad"]
@@ -749,24 +774,32 @@ func _five_tap() -> void:
 	_finish(absf(t - 5.0))
 
 
-# ─── 🐹 두더지 잡기 ───
+# ─── 🐹 두더지 잡기 (어려운 판) ───
+# 16칸, 10초. 🐹 1점, 🌟 3점(드물고 금방 숨음), 💣 누르면 -3점.
+# 갈수록 더 자주, 더 짧게 나오고, 가끔 두 마리가 함께 나온다.
 func _mole_start() -> void:
 	g["hits"] = 0
-	g["score_label"] = _arena_label("0마리", Rect2(0, 0, 720, 120), 70)
+	g["score_label"] = _arena_label("0점", Rect2(0, 0, 720, 120), 70)
 	g["holes"] = []
-	for i in range(9):
-		var rect := Rect2(30 + (i % 3) * 225, 150 + (i / 3) * 260, 210, 230)
+	for i in range(16):
+		var rect := Rect2(28 + (i % 4) * 172, 140 + (i / 4) * 205, 162, 190)
 		var idx := i
-		var b := _arena_button("", rect, Color("#6d4c41"), 110, func(): _mole_tap(idx, rect))
+		var b := _arena_button("", rect, Color("#6d4c41"), 96, func(): _mole_tap(idx, rect))
 		g["holes"].append({"button": b, "kind": "", "until": 0.0})
-	# 언제 어디서 튀어나올지 미리 정한다 (모두 같은 순서)
+	# 언제 어디서 무엇이 튀어나올지 미리 정한다 (모두 같은 순서)
 	var events := []
-	var t := 0.3
+	var t := 0.25
 	var limit: float = Config.PARTY_GAMES["mole"]["limit"]
-	while t < limit - 0.4:
-		var stay := lerpf(1.0, 0.6, t / limit)   # 갈수록 빨리 숨는다
-		events.append({"at": t, "hole": rng.randi_range(0, 8), "kind": BOMB if rng.randf() < 0.18 else MOLE, "stay": stay})
-		t += rng.randf_range(0.35, 0.6)
+	while t < limit - 0.3:
+		var p := t / limit                      # 0(처음) → 1(끝)
+		var stay := lerpf(0.8, 0.4, p)          # 갈수록 빨리 숨는다
+		var count := 2 if rng.randf() < 0.3 else 1
+		for k in range(count):
+			var r := rng.randf()
+			var kind := GOLD if r < 0.08 else (BOMB if r < 0.3 else MOLE)
+			var s := stay * (0.6 if kind == GOLD else 1.0)   # 황금 두더지는 더 짧게
+			events.append({"at": t, "hole": rng.randi_range(0, 15), "kind": kind, "stay": s})
+		t += lerpf(0.4, 0.2, p) * rng.randf_range(0.8, 1.2)   # 갈수록 더 자주
 	g["events"] = events
 
 
@@ -791,16 +824,433 @@ func _mole_tap(idx: int, rect: Rect2) -> void:
 	if phase != "play":
 		return
 	var h: Dictionary = g["holes"][idx]
-	if h["kind"] == MOLE:
-		g["hits"] = int(g["hits"]) + 1
-		fx.burst(_arena_pos(rect.get_center()), Color("#f4a261"), 10, 260.0)
-		Sfx.play("drop", 1.4, -4.0)
-	elif h["kind"] == BOMB:
-		g["hits"] = int(g["hits"]) - 2   # 폭탄을 누르면 2마리 빼기
-		fx.float_text("-2", _arena_pos(rect.get_center()), Color("#ff6b6b"), 60)
-		Sfx.play("hit")
-	else:
-		return
+	var at := _arena_pos(rect.get_center())
+	match h["kind"]:
+		MOLE:
+			g["hits"] = int(g["hits"]) + 1
+			fx.burst(at, Color("#f4a261"), 10, 260.0)
+			Sfx.play("drop", 1.4, -4.0)
+		GOLD:
+			g["hits"] = int(g["hits"]) + 3
+			fx.burst(at, Color("#ffd84a"), 18, 340.0)
+			fx.float_text("+3", at, Color("#ffd84a"), 60)
+			Sfx.play("item_get")
+		BOMB:
+			g["hits"] = int(g["hits"]) - 3
+			fx.float_text("-3", at, Color("#ff6b6b"), 60)
+			Sfx.play("hit")
+		_:
+			return
 	h["kind"] = ""
 	h["button"].text = ""
-	g["score_label"].text = "%d마리" % maxi(int(g["hits"]), 0)
+	g["score_label"].text = "%d점" % maxi(int(g["hits"]), 0)
+
+
+# ─── 🐟 몇 마리일까? ───
+# 물고기를 잠깐(2초) 보여 주고 숨긴 뒤 4개 보기에서 수를 고른다. 2문제. 틀리면 실패.
+# 기록 = 보기가 나온 뒤 고르기까지 걸린 시간의 합.
+func _count_start() -> void:
+	g["left"] = 2
+	g["think"] = 0.0
+	_count_new()
+
+
+func _count_new() -> void:
+	_clear_arena()
+	var n := rng.randi_range(9, 19)
+	g["answer"] = n
+	g["shown_at"] = phase_time
+	g["asking"] = false
+	_arena_label("몇 마리일까?  (남은 %d)" % g["left"], Rect2(0, 0, 720, 80), 36, Color("#cccccc"))
+	# 물고기를 겹치지 않게 흩뿌린다 (모두 같은 자리)
+	var placed := []
+	for i in range(n):
+		var pos := Vector2.ZERO
+		for attempt in range(30):
+			pos = Vector2(rng.randf_range(60, 660), rng.randf_range(140, 760))
+			var ok := true
+			for q in placed:
+				if pos.distance_to(q) < 95.0:
+					ok = false
+					break
+			if ok:
+				break
+		placed.append(pos)
+		var fish := _arena_label("🐟" if rng.randf() < 0.8 else "🐠", Rect2(pos - Vector2(50, 50), Vector2(100, 100)), 64)
+		fish.name = "fish_%d" % i
+	g["fish_count"] = n
+
+
+func _count_update() -> void:
+	# 2초가 지나면 물고기를 숨기고 보기를 보여 준다
+	if not g["asking"] and phase_time - float(g["shown_at"]) >= 2.0:
+		g["asking"] = true
+		g["ask_at"] = _now()
+		for c in arena.get_children():
+			if c.name.begins_with("fish_"):
+				c.queue_free()
+		_arena_label("?", Rect2(0, 200, 720, 400), 200, Color("#555a6e"))
+		var n: int = g["answer"]
+		# 정답 근처의 헷갈리는 보기 3개
+		var opts := [n]
+		var near := [n - 2, n - 1, n + 1, n + 2, n + 3]
+		while opts.size() < 4:
+			var o: int = near[rng.randi_range(0, near.size() - 1)]
+			if not opts.has(o):
+				opts.append(o)
+		for k in range(opts.size() - 1, 0, -1):
+			var j := rng.randi_range(0, k)
+			var tmp = opts[k]
+			opts[k] = opts[j]
+			opts[j] = tmp
+		for i in range(4):
+			var v: int = opts[i]
+			var rect := Rect2(40 + (i % 2) * 330, 640 + (i / 2) * 200, 310, 180)
+			_arena_button(str(v), rect, Color("#2f3a56"), 80, func(): _count_tap(v == n, rect))
+
+
+func _count_tap(ok: bool, rect: Rect2) -> void:
+	if phase != "play" or not g["asking"]:
+		return
+	if not ok:
+		fx.float_text("%d마리였어요" % g["answer"], _arena_pos(rect.get_center()), Color("#ff8a8a"), 44, 1.2)
+		Sfx.play("lose")
+		_finish(Config.PARTY_FAIL)
+		return
+	g["think"] = float(g["think"]) + _now() - float(g["ask_at"])
+	Sfx.play("item_get")
+	g["left"] = int(g["left"]) - 1
+	if int(g["left"]) <= 0:
+		_finish(float(g["think"]))
+	else:
+		_count_new()
+
+
+# ─── 🧠 반짝 순서 기억 ───
+# 9칸 중 5칸이 차례로 반짝인 뒤, 같은 순서로 누른다. 틀리면 실패. 기록 = 따라 누르는 데 걸린 시간.
+const MEMORY_LEN := 5
+const MEMORY_FLASH := 0.5   # 한 칸이 반짝이는 간격(초)
+
+func _memory_start() -> void:
+	var seq := []
+	while seq.size() < MEMORY_LEN:
+		var k := rng.randi_range(0, 8)
+		if seq.is_empty() or seq[seq.size() - 1] != k:   # 같은 칸이 바로 이어지지 않게
+			seq.append(k)
+	g["seq"] = seq
+	g["pos"] = 0
+	g["shown"] = -1
+	g["ready"] = false
+	g["hint"] = _arena_label("잘 보세요!", Rect2(0, 0, 720, 100), 48, Color("#ffd84a"))
+	g["tiles"] = []
+	for i in range(9):
+		var rect := Rect2(60 + (i % 3) * 205, 150 + (i / 3) * 205, 190, 190)
+		var idx := i
+		g["tiles"].append(_arena_button("", rect, Color("#34495e"), 60, func(): _memory_tap(idx, rect)))
+
+
+func _memory_set_lit(idx: int, lit: bool) -> void:
+	var b: Button = g["tiles"][idx]
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var s: StyleBoxFlat = b.get_theme_stylebox(state)
+		s.bg_color = Color("#ffd84a") if lit else Color("#34495e")
+
+
+func _memory_update() -> void:
+	if g["ready"]:
+		return
+	var seq: Array = g["seq"]
+	var step := int(phase_time / MEMORY_FLASH)   # 지금 몇 번째 칸을 보여 줄 차례인지
+	var in_step := fmod(phase_time, MEMORY_FLASH)
+	if step != int(g["shown"]):
+		if int(g["shown"]) >= 0 and int(g["shown"]) < seq.size():
+			_memory_set_lit(seq[int(g["shown"])], false)
+		g["shown"] = step
+		if step < seq.size():
+			_memory_set_lit(seq[step], true)
+			Sfx.play("move", 1.0 + step * 0.12, -4.0)
+	elif step < seq.size() and in_step > MEMORY_FLASH * 0.75:
+		_memory_set_lit(seq[step], false)   # 다음 칸과 구별되게 잠깐 끈다
+	if step >= seq.size():
+		g["ready"] = true
+		g["ready_at"] = _now()
+		g["hint"].text = "이제 같은 순서로!"
+
+
+func _memory_tap(idx: int, rect: Rect2) -> void:
+	if phase != "play" or not g["ready"]:
+		return
+	var seq: Array = g["seq"]
+	if seq[int(g["pos"])] != idx:
+		fx.float_text("앗!", _arena_pos(rect.get_center()), Color("#ff8a8a"), 60)
+		Sfx.play("lose")
+		_finish(Config.PARTY_FAIL)
+		return
+	fx.burst(_arena_pos(rect.get_center()), Color("#2ecc71"), 8, 220.0)
+	Sfx.play("move", 1.0 + int(g["pos"]) * 0.12, -2.0)
+	g["pos"] = int(g["pos"]) + 1
+	if int(g["pos"]) >= seq.size():
+		_finish(_now() - float(g["ready_at"]))
+
+
+# ─── 🎯 가운데 멈추기 ───
+# 좌우로 오가는 막대를 가운데 선에서 멈춘다. 3번, 갈수록 빨라짐. 기록 = 가운데에서 벗어난 거리(px)의 평균.
+const SLIDER_WIDTH := 600.0
+
+func _slider_start() -> void:
+	g["try"] = 0
+	g["errors"] = []
+	g["speeds"] = [rng.randf_range(520, 620), rng.randf_range(720, 820), rng.randf_range(920, 1040)]
+	g["phase0"] = rng.randf_range(0.0, 1.0)
+	g["pause"] = 0.0
+	g["hint"] = _arena_label("가운데에서 멈춰요! (1/3)", Rect2(0, 0, 720, 100), 42, Color("#ffd84a"))
+	var track := ColorRect.new()
+	track.color = Color("#2f3a56")
+	track.position = Vector2(60, 220)
+	track.size = Vector2(SLIDER_WIDTH, 90)
+	track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arena.add_child(track)
+	var center := ColorRect.new()
+	center.color = Color("#2ecc71")
+	center.position = Vector2(60 + SLIDER_WIDTH / 2 - 4, 200)
+	center.size = Vector2(8, 130)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arena.add_child(center)
+	var cursor := ColorRect.new()
+	cursor.color = Color("#ffd84a")
+	cursor.size = Vector2(16, 150)
+	cursor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arena.add_child(cursor)
+	g["cursor"] = cursor
+	g["result"] = _arena_label("", Rect2(0, 360, 720, 120), 48)
+	g["clock"] = 0.0
+	_arena_button("멈춰!", Rect2(110, 520, 500, 420), Color("#d35400"), 90, _slider_tap)
+
+
+# 막대 위치 (0 ~ SLIDER_WIDTH). 끝에서 튕겨 오가는 움직임
+func _slider_x() -> float:
+	var speed: float = g["speeds"][mini(int(g["try"]), 2)]
+	var d := float(g["clock"]) * speed + float(g["phase0"]) * SLIDER_WIDTH
+	var period := SLIDER_WIDTH * 2.0
+	var m := fmod(d, period)
+	return m if m < SLIDER_WIDTH else period - m
+
+
+func _slider_update() -> void:
+	var dt := get_process_delta_time()
+	if float(g["pause"]) > 0.0:
+		g["pause"] = float(g["pause"]) - dt   # 멈춘 자리를 잠깐 보여 준다
+		return
+	g["clock"] = float(g["clock"]) + dt
+	var c: ColorRect = g["cursor"]
+	c.position = Vector2(60 + _slider_x() - 8, 190)
+
+
+func _slider_tap() -> void:
+	if phase != "play" or float(g["pause"]) > 0.0:
+		return
+	var err := absf(_slider_x() - SLIDER_WIDTH / 2.0)
+	g["errors"].append(err)
+	var word := "완벽!" if err < 8 else ("좋아요" if err < 30 else "아깝다")
+	g["result"].text = "%s  오차 %d" % [word, int(err)]
+	Sfx.play("item_get" if err < 30 else "block")
+	if err < 8:
+		fx.burst(_arena_pos(Vector2(360, 260)), Color("#2ecc71"), 16, 320.0)
+	g["try"] = int(g["try"]) + 1
+	if int(g["try"]) >= 3:
+		var total := 0.0
+		for e in g["errors"]:
+			total += e
+		_finish(total / 3.0)
+		return
+	g["pause"] = 0.7
+	g["clock"] = 0.0
+	g["phase0"] = rng.randf_range(0.0, 1.0)
+	g["hint"].text = "가운데에서 멈춰요! (%d/3)" % (int(g["try"]) + 1)
+
+
+# ─── 🧺 과일 받기 ───
+# 손가락으로 바구니를 좌우로 움직여 떨어지는 과일을 받는다. 💣는 피한다(-2). 기록 = 받은 수.
+const CATCH_BASKET_Y := 900.0
+const CATCH_BASKET_W := 150.0
+
+func _catch_start() -> void:
+	g["score"] = 0
+	g["basket_x"] = 360.0
+	g["score_label"] = _arena_label("0개", Rect2(0, 0, 720, 100), 60)
+	_arena_label("손가락으로 바구니를 움직여요", Rect2(0, 990, 720, 50), 26, Color("#999999"))
+	var basket := _arena_label("🧺", Rect2(Vector2(360 - 80, CATCH_BASKET_Y - 70), Vector2(160, 140)), 110)
+	g["basket"] = basket
+	# 떨어질 것들의 순서를 미리 정한다 (모두 같은 순서)
+	var drops := []
+	var t := 0.2
+	var limit: float = Config.PARTY_GAMES["catch"]["limit"]
+	while t < limit - 1.0:
+		var p := t / limit
+		drops.append({"at": t, "x": rng.randf_range(70, 650), "speed": lerpf(420, 760, p) * rng.randf_range(0.9, 1.15),
+				"kind": BOMB if rng.randf() < 0.25 else FRUITS[rng.randi_range(0, FRUITS.size() - 1)]})
+		t += lerpf(0.55, 0.3, p) * rng.randf_range(0.8, 1.2)
+	g["drops"] = drops
+	g["falling"] = []
+
+
+func _catch_input(event: InputEvent) -> void:
+	var pos := Vector2(-1, -1)
+	if event is InputEventScreenTouch and event.pressed:
+		pos = event.position
+	elif event is InputEventScreenDrag:
+		pos = event.position
+	if pos.x < 0:
+		return
+	# 손가락이 있는 가로 위치로 바구니를 옮긴다
+	var local_x: float = pos.x - stage.position.x - ARENA_RECT.position.x
+	g["basket_x"] = clampf(local_x, CATCH_BASKET_W / 2.0, 720 - CATCH_BASKET_W / 2.0)
+
+
+func _catch_update(delta: float) -> void:
+	var basket: Label = g["basket"]
+	basket.position.x = float(g["basket_x"]) - 80
+	var drops: Array = g["drops"]
+	while not drops.is_empty() and drops[0]["at"] <= phase_time:
+		var d: Dictionary = drops.pop_front()
+		var l := _arena_label(d["kind"], Rect2(Vector2(d["x"] - 45, 40), Vector2(90, 90)), 64)
+		g["falling"].append({"label": l, "x": d["x"], "y": 85.0, "speed": d["speed"], "kind": d["kind"]})
+	var keep := []
+	for f in g["falling"]:
+		f["y"] = float(f["y"]) + float(f["speed"]) * delta
+		var l: Label = f["label"]
+		l.position.y = float(f["y"]) - 45
+		# 바구니 높이에 닿았을 때 바구니 안이면 받은 것
+		if float(f["y"]) >= CATCH_BASKET_Y - 40 and float(f["y"]) <= CATCH_BASKET_Y + 20 and absf(float(f["x"]) - float(g["basket_x"])) < CATCH_BASKET_W / 2.0 + 20:
+			var at := _arena_pos(Vector2(f["x"], CATCH_BASKET_Y - 40))
+			if f["kind"] == BOMB:
+				g["score"] = int(g["score"]) - 2
+				fx.float_text("-2", at, Color("#ff6b6b"), 56)
+				Sfx.play("hit")
+			else:
+				g["score"] = int(g["score"]) + 1
+				fx.burst(at, Color("#ffd84a"), 8, 200.0)
+				Sfx.play("move", 1.3, -4.0)
+			g["score_label"].text = "%d개" % maxi(int(g["score"]), 0)
+			l.queue_free()
+		elif float(f["y"]) > 1060:
+			l.queue_free()   # 놓쳤다
+		else:
+			keep.append(f)
+	g["falling"] = keep
+
+
+# ─── 🎈 색 풍선 터뜨리기 ───
+# 아래에서 올라오는 풍선 중 정해진 색만 터뜨린다. 다른 색을 누르면 -1. 기록 = 점수.
+func _balloon_start() -> void:
+	var names: Array = BALLOON_COLORS.keys()
+	var target: String = names[rng.randi_range(0, names.size() - 1)]
+	g["target"] = target
+	g["score"] = 0
+	var title := _arena_label("%s 풍선만!" % target, Rect2(0, 0, 720, 100), 60, BALLOON_COLORS[target])
+	title.add_theme_color_override("font_outline_color", Color.WHITE)
+	title.add_theme_constant_override("outline_size", 6)
+	g["score_label"] = _arena_label("0개", Rect2(0, 90, 720, 70), 40)
+	var spawns := []
+	var t := 0.1
+	var limit: float = Config.PARTY_GAMES["balloon"]["limit"]
+	while t < limit - 0.8:
+		var p := t / limit
+		var color_name: String = target if rng.randf() < 0.4 else names[rng.randi_range(0, names.size() - 1)]
+		spawns.append({"at": t, "x": rng.randf_range(90, 630), "speed": lerpf(260, 480, p) * rng.randf_range(0.85, 1.2), "color": color_name})
+		t += lerpf(0.42, 0.22, p) * rng.randf_range(0.8, 1.2)
+	g["spawns"] = spawns
+	g["flying"] = []
+
+
+func _balloon_update(delta: float) -> void:
+	var spawns: Array = g["spawns"]
+	while not spawns.is_empty() and spawns[0]["at"] <= phase_time:
+		var s: Dictionary = spawns.pop_front()
+		var color: Color = BALLOON_COLORS[s["color"]]
+		var info := {"x": s["x"], "y": 1080.0, "speed": s["speed"], "color": s["color"], "alive": true}
+		var b := _arena_button("", Rect2(Vector2(s["x"] - 70, 1080 - 80), Vector2(140, 160)), color, 40, func(): _balloon_tap(info))
+		# 풍선 모양: 아주 둥근 모서리
+		for state in ["normal", "hover", "pressed", "disabled"]:
+			var st: StyleBoxFlat = b.get_theme_stylebox(state)
+			st.corner_radius_top_left = 70
+			st.corner_radius_top_right = 70
+			st.corner_radius_bottom_left = 60
+			st.corner_radius_bottom_right = 60
+		info["button"] = b
+		g["flying"].append(info)
+	var keep := []
+	for f in g["flying"]:
+		if not f["alive"]:
+			continue
+		f["y"] = float(f["y"]) - float(f["speed"]) * delta
+		var b: Button = f["button"]
+		b.position = Vector2(float(f["x"]) - 70 + sin(float(f["y"]) * 0.02) * 12.0, float(f["y"]) - 80)
+		if float(f["y"]) < 150:
+			b.queue_free()   # 위로 날아가 버렸다
+		else:
+			keep.append(f)
+	g["flying"] = keep
+
+
+func _balloon_tap(info: Dictionary) -> void:
+	if phase != "play" or not info["alive"]:
+		return
+	info["alive"] = false
+	var b: Button = info["button"]
+	var at := _arena_pos(Vector2(info["x"], float(info["y"])))
+	if info["color"] == g["target"]:
+		g["score"] = int(g["score"]) + 1
+		fx.burst(at, BALLOON_COLORS[info["color"]], 14, 300.0)
+		Sfx.play("drop", 1.6, -4.0)
+	else:
+		g["score"] = int(g["score"]) - 1
+		fx.float_text("-1", at, Color("#ff6b6b"), 52)
+		Sfx.play("block", 0.7, -4.0)
+	g["score_label"].text = "%d개" % maxi(int(g["score"]), 0)
+	b.queue_free()
+
+
+# ─── 💣 폭탄 오래 참기 ───
+# 언제 터질지 모르는 폭탄. 터지기 전에 눌러야 하고, 늦게 누를수록 좋다. 터지면 실패.
+# 모두 같은 순간에 터진다 (같은 난수 씨앗).
+func _chicken_start() -> void:
+	g["boom_at"] = rng.randf_range(3.5, 9.0)
+	g["done"] = false
+	_arena_label("늦게 누를수록 이겨요. 하지만 터지면 끝!", Rect2(20, 0, 680, 120), 36, Color("#ffd84a"))
+	g["bomb"] = _arena_label(BOMB, Rect2(160, 160, 400, 400), 300)
+	g["clock"] = _arena_label("0.0초", Rect2(0, 560, 720, 100), 60)
+	_arena_button("지금 멈춰!", Rect2(110, 700, 500, 260), Color("#2a9d55"), 72, _chicken_tap)
+
+
+func _chicken_update() -> void:
+	var t := phase_time
+	var bomb: Label = g["bomb"]
+	if g["done"]:
+		return
+	g["clock"].text = "%.1f초" % t
+	# 시간이 갈수록 폭탄이 더 떨린다 (언제 터질지는 알려 주지 않음)
+	var shake := minf(t * 1.6, 14.0)
+	bomb.position = Vector2(160 + randf_range(-shake, shake), 160 + randf_range(-shake, shake))
+	if t >= float(g["boom_at"]):
+		g["done"] = true
+		bomb.text = "💥"
+		fx.burst(_arena_pos(Vector2(360, 360)), Color("#ff8a3d"), 40, 520.0)
+		Sfx.play("hit")
+		_vibrate_soft(200)
+		_finish(Config.PARTY_FAIL)
+
+
+func _chicken_tap() -> void:
+	if phase != "play" or g["done"]:
+		return
+	g["done"] = true
+	var t := phase_time
+	fx.float_text("%.2f초 참았다!" % t, _arena_pos(Vector2(360, 380)), Color("#7dffb0"), 56, 1.2)
+	Sfx.play("item_get")
+	_finish(t)
+
+
+func _vibrate_soft(ms: int) -> void:
+	if Config.VIBRATION and OS.has_feature("mobile"):
+		Input.vibrate_handheld(ms)

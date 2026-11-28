@@ -37,7 +37,7 @@
 - `Net.match_mode`("blocks"/"hidden")로 어느 화면을 열지 정한다.
 
 ## 순발력 대결 (미니게임 모음)
-- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 7가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기. 한 대결은 `PARTY_ROUNDS`(5)판, 판마다 다른 게임.
+- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기, 💣 폭탄 오래 참기. 한 대결은 `PARTY_ROUNDS`(5)판, 판마다 겹치지 않게 무작위. 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
 - 진행: 진행 담당(방장, 혼자 할 때는 나)이 `Net.send_party("round")` → 각자 게임 후 `"result"`(기록) → 진행 담당이 순위·점수(`PARTY_POINTS`)를 `"round_end"`로 → 마지막에 `"final"`. 기록을 `PARTY_WAIT_EXTRA`초 넘게 못 받으면 실패로 처리.
 - 판 번호마다 같은 난수 씨앗(`match_seed + 판×7919`)이라 숫자 배치·초록불 시각·두더지 순서가 모두에게 같다.
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.

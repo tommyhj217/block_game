@@ -162,7 +162,13 @@ const PARTY_GAMES := {
 	"find":   {"icon": "🔍", "name": "같은 그림 찾기", "rule": "위의 그림과 똑같은 그림을 3번 찾아요!", "limit": 20.0, "low": true},
 	"stroop": {"icon": "🎨", "name": "글자 색 맞히기", "rule": "글자 뜻 말고, 글자가 칠해진 색을 눌러요! (5문제)", "limit": 20.0, "low": true},
 	"five":   {"icon": "⏱", "name": "딱 5초 멈추기", "rule": "시계를 안 보고, 5초가 됐다 싶을 때 눌러요!", "limit": 12.0, "low": true},
-	"mole":   {"icon": "🐹", "name": "두더지 잡기", "rule": "8초 동안 튀어나오는 두더지를 많이 잡아요!", "limit": 8.0, "low": false},
+	"mole":   {"icon": "🐹", "name": "두더지 잡기", "rule": "10초! 🐹 1점, 🌟 3점. 💣를 누르면 -3점!", "limit": 10.0, "low": false},
+	"count":  {"icon": "🐟", "name": "몇 마리일까?", "rule": "2초 동안 보여 주는 물고기 수를 맞혀요! (2문제, 틀리면 실패)", "limit": 16.0, "low": true},
+	"memory": {"icon": "🧠", "name": "반짝 순서 기억", "rule": "반짝인 칸 5개를 같은 순서로 눌러요! (틀리면 실패)", "limit": 14.0, "low": true},
+	"slider": {"icon": "🎯", "name": "가운데 멈추기", "rule": "움직이는 막대를 초록 선에 딱 멈춰요! (3번)", "limit": 14.0, "low": true},
+	"catch":  {"icon": "🧺", "name": "과일 받기", "rule": "바구니를 움직여 과일을 받아요! 💣는 피해요 (-2)", "limit": 10.0, "low": false},
+	"balloon": {"icon": "🎈", "name": "색 풍선 터뜨리기", "rule": "말한 색 풍선만 터뜨려요! 다른 색은 -1", "limit": 10.0, "low": false},
+	"chicken": {"icon": "💣", "name": "폭탄 오래 참기", "rule": "늦게 누를수록 이겨요. 터지기 전에 눌러요!", "limit": 10.0, "low": false},
 }
 
 # ─── 네트워크 ───

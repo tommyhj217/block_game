@@ -28,12 +28,15 @@ signal player_left(id: int)                              # 누군가 연결이 �
 signal score_received(id: int, score: int)               # 숨은그림 대결: 누군가 찾은 개수가 바뀜
 signal winner_declared(id: int)                          # 숨은그림 대결: 방장이 이긴 사람을 정함
 signal party_msg(id: int, kind: String, data: Dictionary)  # 순발력 대결: 판 시작·결과 같은 소식
+signal kingdom_msg(id: int, kind: String, data: Dictionary)  # 왕국 대전: 준비·카드 놓기·감정 표현 같은 소식
+signal kingdom_state(state: Array)                           # 왕국 대전: 방장이 보낸 판 모습
 
 const GAME_SCENE := "res://scenes/game.tscn"
 const HIDDEN_SCENE := "res://scenes/hidden.tscn"
 # 놀이 종류 → 화면
 const PARTY_SCENE := "res://scenes/party.tscn"
-const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE}
+const KINGDOM_SCENE := "res://scenes/kingdom.tscn"
+const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -289,6 +292,8 @@ func _set_players(list: Dictionary) -> void:
 func start_match(mode: String = "blocks") -> void:
 	if not is_host or players.size() < 2:
 		return
+	if mode == "kingdom" and players.size() != 2:
+		return   # 왕국 대전은 1:1만
 	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
 	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})
 
@@ -403,6 +408,32 @@ func _party(id: int, kind: String, data: Dictionary) -> void:
 	if kind != "result" and multiplayer.get_remote_sender_id() != 1 and multiplayer.get_remote_sender_id() != 0:
 		return
 	party_msg.emit(id, kind, data)
+
+
+# ─── 왕국 대전 (1:1) ───
+# 방장 폰이 경기를 계산하고, 손님에게는 0.1초마다 판 모습(kingdom_state)을 보낸다.
+# 그 밖의 소식(준비, 카드 놓기, 감정 표현, 끝, 다시 하기)은 kingdom_msg로 꼭 도착하게 보낸다.
+
+# 상대에게 소식을 보낸다 (나에게는 실행되지 않음)
+func send_kingdom(kind: String, data: Dictionary) -> void:
+	if in_room:
+		_kingdom.rpc(kind, data)
+
+
+@rpc("any_peer", "reliable")
+func _kingdom(kind: String, data: Dictionary) -> void:
+	kingdom_msg.emit(multiplayer.get_remote_sender_id(), kind, data)
+
+
+# 방장 → 손님: 판 모습 (빠른 방식. 가끔 빠져도 다음 것이 곧 옴)
+func send_kingdom_state(state: Array) -> void:
+	if in_room and is_host:
+		_kingdom_state.rpc(state)
+
+
+@rpc("authority", "unreliable_ordered")
+func _kingdom_state(state: Array) -> void:
+	kingdom_state.emit(state)
 
 
 # 순발력 설정을 이 폰에 저장한다

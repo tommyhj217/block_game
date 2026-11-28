@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 연습.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×2 칸(블록·숨은그림·순발력·왕국 대전), ⚙ 순발력 설정. 방장 화면의 ▶ 왕국 대전은 딱 두 명일 때만 보인다.
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)
@@ -43,6 +43,18 @@
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.
 - 새 미니게임 추가: `PARTY_GAMES`에 한 줄, `party_game.gd`에 `_<id>_start`(필요하면 `_update`)를 만들고 `_start_game`·`_update_game`·`_format`에 연결, 끝나면 `_finish(기록)`.
 - 시험: `C:/Claude_code_tests/block_battle/test_party.gd` (`-- solo` / 창 여럿: `-- host <인원> [team]`, `-- guest <인원> [team] <이름표>`), 설정 화면: `test_party_settings.gd`.
+
+## ⚔️ 왕국 대전 (1:1 실시간 카드 진지전)
+- 기획(왜 이 게임인지, 카드 상성, 승패, UI/UX, AI, 연결 방식)은 [docs/kingdom_plan.md](docs/kingdom_plan.md).
+- 판 18×28칸, 가운데 강·다리 2개, 편마다 작은 성 2 + 큰 성 1(처음엔 잠듦, 맞거나 작은 성이 부서지면 깨어남). 3분 + 동점이면 연장 1분, 남은 1분부터 마나 2배.
+- `scripts/kingdom_cards.gd` (`KingdomCards`): 카드 13장 표, 판·성·마나·시간 설정, AI 단계(`AI_LEVELS`)와 AI 덱. 숫자는 여기서만 바꾼다. `for_side(자리, 편)`는 편 1 자리를 180° 뒤집는다.
+- `scripts/kingdom_sim.gd` (`KingdomSim`): 규칙만(화면 없음). `setup(씨앗, 덱0, 덱1)`, `step()`(0.05초), `play(편, 손 칸, 자리)`. 목표 고르기(시야 → 성), 다리로만 건너기(`_waypoint`), 무게로 밀어내기(`_separate`), 화살·마법구 날리기, 마법(불덩이·화살비는 날아가서 떨어짐, 얼음은 바로). 사건은 `events`에 쌓인다(play, cast, spell, hit, boom, die, tower_down, end).
+- `scripts/kingdom_ai.gd` (`KingdomAI`): 혼자 하기 상대. 막기(상성 표 `COUNTERS`) → 뭉친 적에 마법 → 탱커 뒤 지원 → 공격. AI 자리 계산은 "AI가 아래쪽"인 로컬 좌표로.
+- `scripts/kingdom_view.gd` (`KingdomView`): 받은 모습(state)만 그린다. 두 모습 사이를 보간, 내 편이 항상 아래(편 1이면 180° 돌림). 편 색 발판(내 편 파랑·상대 빨강), 찌르기·번쩍·연기·고리·불덩이·화살비 연출.
+- `scripts/kingdom_hand.gd` (`KingdomHand`): 카드 4장·다음 카드·마나 막대 그리기.
+- `scripts/kingdom_game.gd`, `scenes/kingdom.tscn`: 준비 화면(덱 8장 고르기, AI 쉬움·보통·어려움, `[kingdom] deck/level` 저장) → 3·2·1 → 경기 → 끝 화면. 조작: 카드를 판으로 끌어 놓기(놓을 수 없는 곳은 붉게, 밖이면 가장 가까운 곳으로 붙음) 또는 카드 톡 → 판 톡. 감정 표현 😀, 🏳 그만하기(대결이면 확인).
+- 연결: 방장(편 0)이 시뮬레이션을 돌리고 0.1초마다 `Net.send_kingdom_state`(PackedFloat32Array 묶음 + 사건)로 보낸다. 손님(편 1)은 `Net.send_kingdom("play", {slot, card, x, y})`만 보내고 방장이 마나·손 카드를 확인해 놓는다. 그 밖의 소식: ready, start, emote, end, again, leave. 방에 딱 두 명일 때만 시작(`start_match("kingdom")`).
+- 시험: `C:/Claude_code_tests/block_battle/test_kingdom_sim.gd`(규칙·AI끼리 12판·다리 막힘·좌우 공평), `test_kingdom_ui.gd`(혼자 하기 화면·끌어 놓기·톡 놓기·끝 화면, 창 모드), `test_kingdom_net.gd`(`-- host` / `-- guest` 창 두 개). `run.ps1 <스크립트> <초> [-Window]`로 시간 제한을 두고 돌린다.
 
 ## 대전 규칙
 - 한 번에 지운 줄 → 방해 줄: `Config.GARBAGE_FOR_LINES` (2줄→1, 3줄→2, 4줄→4). 받을 방해 줄이 있으면 먼저 상쇄하고, 줄을 못 지우고 굳으면 아래에서 올라온다.

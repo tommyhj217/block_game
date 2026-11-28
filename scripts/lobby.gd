@@ -11,6 +11,7 @@ var _host_list: Label
 var _start_button: Button
 var _hidden_start_button: Button
 var _party_start_button: Button
+var _kingdom_start_button: Button
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -128,20 +129,23 @@ func _build_main() -> void:
 
 	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 106
 	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 106
-	# 혼자 하는 놀이 세 가지 (화면에 다 들어가게 버튼 높이를 조금 줄임)
+	# 혼자 하는 놀이 네 가지: 2×2 칸 (GridContainer = 정해진 열 수로 줄 맞춰 놓는 상자)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	box.add_child(grid)
 	for b in [
-		_button(box, "🎮 블록 혼자 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
-		_button(box, "🖼 숨은그림 찾기", _on_hidden_pressed, Color("#6a5a3d")),
+		_button(grid, "🎮 블록 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
+		_button(grid, "🖼 숨은그림", _on_hidden_pressed, Color("#6a5a3d")),
+		_button(grid, "⚡ 순발력", func(): Net.start_practice("party"), Color("#7a4a3a")),
+		_button(grid, "⚔️ 왕국 대전", func(): Net.start_practice("kingdom"), Color("#2f5f8a")),
 	]:
-		b.custom_minimum_size.y = 106
-	# 순발력 연습 + 옆에 ⚙ 설정 버튼
-	var party_row := HBoxContainer.new()
-	party_row.add_theme_constant_override("separation", 12)
-	box.add_child(party_row)
-	var pb := _button(party_row, "⚡ 순발력 연습", func(): Net.start_practice("party"), Color("#7a4a3a"))
-	pb.custom_minimum_size = Vector2(478, 106)
-	var sb := _button(party_row, "⚙", func(): _open_party_settings("main"), Color("#4a4f63"))
-	sb.custom_minimum_size = Vector2(110, 106)
+		b.custom_minimum_size = Vector2(294, 106)
+		b.add_theme_font_size_override("font_size", 36)
+	var sb := _button(box, "⚙ 순발력 설정", func(): _open_party_settings("main"), Color("#4a4f63"))
+	sb.custom_minimum_size.y = 76
+	sb.add_theme_font_size_override("font_size", 30)
 
 	_main_message = _title(box, "", 30)
 	var help := _title(box, "같이 하려면 한 명이 핫스팟을 켜고\n다른 사람은 그 와이파이에 연결해요", 26)
@@ -178,12 +182,15 @@ func _build_host() -> void:
 	_start_button = _button(box, "▶ 블록 대전", func(): Net.start_match("blocks"), Color("#3d6a4f"))
 	_hidden_start_button = _button(box, "▶ 숨은그림 대결", func(): Net.start_match("hidden"), Color("#6a5a3d"))
 	_party_start_button = _button(box, "▶ 순발력 대결", func(): Net.start_match("party"), Color("#7a4a3a"))
+	_kingdom_start_button = _button(box, "▶ ⚔️ 왕국 대전 (1:1)", func(): Net.start_match("kingdom"), Color("#2f5f8a"))
 	_button(box, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
 	_button(box, "나가기", _on_leave_pressed, Color("#5a3d3d"))
 	# 버튼이 많아서 화면에 다 들어가게 높이를 줄인다
+	box.add_theme_constant_override("separation", 18)
+	_host_list.custom_minimum_size = Vector2(600, 150)
 	for c in box.get_children():
 		if c is Button:
-			c.custom_minimum_size.y = 108
+			c.custom_minimum_size.y = 100
 
 
 # ─── 방 찾기 화면 ───
@@ -280,6 +287,8 @@ func _refresh_players() -> void:
 	_hidden_start_button.visible = can_start   # 친구가 들어오면 두 가지 놀이 중 고를 수 있다
 	_party_start_button.disabled = not can_start
 	_party_start_button.visible = can_start
+	# 왕국 대전은 1:1이라 딱 두 명일 때만
+	_kingdom_start_button.visible = Net.players.size() == 2
 	var ips := Net.local_ips()
 	_host_info.text = "내 번호: %s" % (", ".join(ips) if not ips.is_empty() else "없음 (와이파이를 확인해요)")
 

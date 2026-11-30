@@ -65,7 +65,7 @@
 - `scripts/cannon_ai.gd` (`CannonAI`): 각도 16 × 힘 15가지를 `trace`로 쏴 보고 목표에 가장 가까운 값. 어려움은 약한 상대를 노리고 무기를 고름.
 - `scripts/cannon_view.gd` (`CannonView`): 하늘·해·바람 따라 흐르는 구름, 언덕 다각형, 대포(동물·포신·체력 막대), 포탄 꼬리, 폭발·흙 조각, 피해 숫자, 조준선(처음 0.45초만 점으로).
 - `scripts/cannon_game.gd`, `scenes/cannon.tscn`: 화면 어디서든 당기기 → 반대쪽으로 쏨(25px 미만이면 취소), 무기 버튼 3개, ◀ ▶ 누르고 있으면 이동. 시간 초과는 넘김.
-- 연결: "hello" → "go"{seed} → 차례인 손님 "aim"{tc, w, a, p, x} → 방장 확인 후 "fire" → 모두 굴림 → 방장 "sync"{tc, snap}(손님은 자기 포탄 연출이 끝난 뒤 맞춤, 맞춘 차례에서만 조작). "again"은 "go"로.
+- 연결: "hello" → 각자 캐릭터를 골라 "char"(손님→방장)·"chars"(방장→모두) → "go"{seed, chars} → 차례인 손님 "aim"{tc, w, a, p, x} → 방장 확인 후 "fire" → 모두 굴림 → 방장 "sync"{tc, snap}(손님은 자기 포탄 연출이 끝난 뒤 맞춤, 맞춘 차례에서만 조작). "again"은 "go"로.
 - 시험: `test_cannon_rules.gd`, `test_cannon_ui.gd`, `test_cannon_net.gd`(창 두 개, 체력·지형 해시 비교).
 
 ## 🎨 땅따먹기 색칠 대전 (실시간, 2~4명, 60초)

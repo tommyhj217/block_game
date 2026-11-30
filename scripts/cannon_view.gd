@@ -14,6 +14,7 @@ var my_seat := 0
 var aim_seat := -1               # 조준 중인 대포 (조준선 그림)
 var aim_angle := 45.0
 var aim_power := 0.0
+var aim_weapon := "yarn"         # 고른 포탄 (속도·무게·바람에 맞게 조준선을 그림)
 var _clock := 0.0
 var _trails: Array = []          # 포탄마다 지나온 자리들
 var _booms: Array = []           # {pos, r, t}
@@ -48,6 +49,20 @@ func handle_event(e: Dictionary) -> void:
 		"dead":
 			var t: Dictionary = rules.tanks[e["seat"]]
 			_booms.append({"pos": Vector2(t["x"], t["y"] - 10), "r": 40.0, "t": 0.0})
+		"teleport":
+			for k in range(24):
+				var a := TAU * k / 24.0
+				_bits.append({"pos": e["pos"] + Vector2(0, -12), "vel": Vector2(cos(a), sin(a)) * 260.0,
+						"color": Color("#b388ff"), "t": 0.0, "life": 0.5})
+			_nums.append({"pos": e["pos"] + Vector2(0, -50), "text": "🌀 휙!", "color": Color("#d0b8ff"), "t": 0.0})
+		"bounce":
+			for k in range(10):
+				var a := randf_range(PI * 1.1, PI * 1.9)
+				_bits.append({"pos": e["pos"], "vel": Vector2(cos(a), sin(a)) * randf_range(120, 300),
+						"color": Color("#6cc6ff"), "t": 0.0, "life": 0.5})
+			_nums.append({"pos": e["pos"] + Vector2(0, -20), "text": "통!", "color": Color("#a8e0ff"), "t": 0.0})
+		"stuck":
+			_nums.append({"pos": e["pos"] + Vector2(0, -30), "text": "🍯 찰싹!", "color": Color("#ffd166"), "t": 0.0})
 
 
 func _process(delta: float) -> void:
@@ -126,10 +141,13 @@ func _draw() -> void:
 			draw_line(tr[i - 1], tr[i], Color(1, 0.6, 0.2, a * 0.8), 2.0 + a * 4.0)
 	for s in rules.shells:
 		if s["alive"]:
+			# 포탄마다 그림이 다르다 (🧶 🦴 💧 🍬 🪨 🥕 💥 🎯 ⛏ 🎇 🍯 🌀), 빙글빙글 돌면서
 			var p: Vector2 = s["pos"]
-			draw_circle(p, 11, Color(1, 0.55, 0.15, 0.35))
-			draw_circle(p, 7, Color("#2b2d38"))
-			draw_circle(p + Vector2(-2, -2), 2.5, Color(1, 1, 1, 0.6))
+			draw_circle(p, 16, Color(1, 0.75, 0.3, 0.3))
+			var icon: String = CannonRules.WEAPONS[s["weapon"]]["icon"]
+			draw_set_transform(p, _clock * 8.0, Vector2.ONE)
+			_emoji(icon, Vector2.ZERO, 26)
+			draw_set_transform(Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake, 0.0, Vector2.ONE)
 	# 폭발
 	for b in _booms:
 		var k: float = b["t"] / 0.6
@@ -173,9 +191,11 @@ func _draw_tank(seat: int) -> void:
 	draw_style_box(sb, body)
 	for wx in [-14, 0, 14]:
 		draw_circle(base + Vector2(wx, -2), 5, Color("#2b2d38"))
-	_emoji(CannonRules.ANIMALS[seat], base + Vector2(0, -34), 26)
+	_emoji(rules.icon(seat), base + Vector2(0, -34), 28)
+	if t.get("stuck", false) and t["alive"]:
+		_emoji("🍯", base + Vector2(26, -8), 22)
 	# 체력 막대
-	var hp_ratio: float = float(t["hp"]) / CannonRules.HP
+	var hp_ratio: float = float(t["hp"]) / float(t["max_hp"])
 	var bar := Rect2(base + Vector2(-24, -62), Vector2(48, 7))
 	draw_rect(bar.grow(2), Color(0, 0, 0, 0.5))
 	draw_rect(Rect2(bar.position, Vector2(bar.size.x * hp_ratio, bar.size.y)), Color("#2fcf7f") if hp_ratio > 0.5 else (Color("#ffb627") if hp_ratio > 0.25 else Color("#ff5a6e")))
@@ -187,17 +207,22 @@ func _draw_tank(seat: int) -> void:
 func _draw_aim() -> void:
 	var a := deg_to_rad(aim_angle)
 	var p := rules.muzzle(aim_seat, aim_angle)
-	var v := Vector2(cos(a), -sin(a)) * aim_power * CannonRules.MAX_SPEED
+	var w: Dictionary = CannonRules.WEAPONS.get(aim_weapon, CannonRules.WEAPONS["yarn"])
+	var v := Vector2(cos(a), -sin(a)) * aim_power * CannonRules.MAX_SPEED * float(w.get("speed", 1.0))
+	var wnd: float = rules.wind * rules.wind_factor(aim_seat, aim_weapon) if CannonRules.WEAPONS.has(aim_weapon) else rules.wind
+	var grav: float = CannonRules.GRAVITY * float(w.get("gravity", 1.0))
 	var col := Color("#2fbf71").lerp(Color("#ff5a6e"), aim_power)
-	for i in range(14):
+	# 🐶 매의 눈: 조준선이 두 배로 길게
+	var dots := 28 if rules.char_of(aim_seat).get("aim_long", false) else 14
+	for i in range(dots):
 		var dt := 0.032
 		for k in range(4):
-			v.x += rules.wind * dt / 4.0
-			v.y += CannonRules.GRAVITY * dt / 4.0
+			v.x += wnd * dt / 4.0
+			v.y += grav * dt / 4.0
 			p += v * dt / 4.0
 		var c := col
-		c.a = 1.0 - i / 15.0
-		draw_circle(p, 5.0 - i * 0.2, c)
+		c.a = 1.0 - float(i) / (dots + 1)
+		draw_circle(p, 5.0 - i * 0.15, c)
 	var tank: Dictionary = rules.tanks[aim_seat]
 	_text("%d°  %d%%" % [int(round(aim_angle)), int(round(aim_power * 100))], Vector2(tank["x"], tank["y"] - 100), 28, col.lightened(0.2))
 

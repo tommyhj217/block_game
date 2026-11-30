@@ -19,7 +19,7 @@ var seats: Array = []             # {name, ai(CannonAI 또는 null), id}
 var my_seat := 0
 var ai_count := 1
 var ai_level := 1
-var weapon := "shell"
+var weapon := ""                  # 고른 포탄 (경기가 시작되면 내 기본 포탄)
 var turn_left := 0.0
 var _clock := 0.0
 var _hellos := {}
@@ -37,7 +37,12 @@ var wind_label: Label
 var status: Label
 var banner: Label
 var fx: Fx
-var _weapon_buttons := {}
+var _weapon_buttons := {}      # 칸 번호(0~2) → 버튼
+var my_char := "cat"
+var _chars := {}               # 대결: 아이디 → 고른 캐릭터
+var _char_desc: Label = null
+var _waiting_names: Label = null
+var _last_chars: Array = []    # 한 번 더 할 때 같은 캐릭터로
 var _overlay: Control = null
 
 
@@ -47,6 +52,9 @@ func _ready() -> void:
 	cfg.load(SETTINGS_PATH)
 	ai_count = int(cfg.get_value("cannon", "ai_count", 1))
 	ai_level = int(cfg.get_value("cannon", "level", 1))
+	my_char = String(cfg.get_value("cannon", "char", "cat"))
+	if not CannonRules.CHARACTERS.has(my_char):
+		my_char = "cat"
 	_build_ui()
 	Net.game_msg.connect(_on_msg)
 	Net.player_left.connect(_on_player_left)
@@ -64,6 +72,7 @@ func _save() -> void:
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("cannon", "ai_count", ai_count)
 	cfg.set_value("cannon", "level", ai_level)
+	cfg.set_value("cannon", "char", my_char)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -100,11 +109,10 @@ func _build_ui() -> void:
 	status.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	status.add_theme_constant_override("outline_size", 8)
 	# 아래: 무기 3개, ◀ ▶ 이동
-	var bx := 8.0
-	for wid in CannonRules.WEAPON_ORDER:
-		var b := GameUI.button(stage, "", Rect2(bx, 1116, 150, 156), Color("#3a4a5e"), _pick_weapon.bind(wid), 26)
-		_weapon_buttons[wid] = b
-		bx += 158
+	# 무기 버튼 3칸: 포탄, (캐릭터마다 다른) 특별 무기, 세 갈래
+	for k in range(2):
+		var b := GameUI.button(stage, "", Rect2(8 + k * 238, 1116, 230, 156), Color("#3a4a5e"), _pick_slot.bind(k), 28)
+		_weapon_buttons[k] = b
 	for spec in [["◀", -1, 490.0], ["▶", 1, 604.0]]:
 		var b := GameUI.button(stage, spec[0], Rect2(spec[2], 1116, 108, 156), Color("#4a5a3e"), func(): pass, 48)
 		b.button_down.connect(func(): _moving = spec[1])
@@ -126,26 +134,39 @@ func _draw_chips() -> void:
 	for k in range(seats.size()):
 		var t: Dictionary = rules.tanks[k] if k < rules.tanks.size() else {"hp": 0, "alive": false}
 		list.append({"name": seats[k]["name"] + (" (나)" if k == my_seat else ""), "color": CannonRules.COLORS[k],
-				"icon": CannonRules.ANIMALS[k], "value": "❤ %d" % t["hp"] if t["alive"] else "💀",
+				"icon": rules.icon(k), "value": "❤ %d" % t["hp"] if t["alive"] else "💀",
 				"active": phase == "play" and rules.turn == k and rules.winner == -1, "out": not t["alive"]})
 	GameUI.draw_chips(chips, list, turn_left / CannonRules.TURN_TIME if phase == "play" and not rules.flying else -1.0, _clock)
 
 
 func _refresh_weapons() -> void:
-	for wid in _weapon_buttons:
-		var b: Button = _weapon_buttons[wid]
+	if rules.tanks.size() <= my_seat:
+		return
+	var slots := rules.weapon_slots(my_seat)
+	for k in _weapon_buttons:
+		var b: Button = _weapon_buttons[k]
+		var wid: String = slots[k]
 		var w: Dictionary = CannonRules.WEAPONS[wid]
-		var n := rules.ammo(my_seat, wid) if rules.tanks.size() > my_seat else 0
-		b.text = "%s\n%s\n%s" % [w["icon"], w["name"], "∞" if int(w["count"]) < 0 else "×%d" % n]
+		var n := rules.ammo(my_seat, wid)
+		b.text = "%s\n%s\n%s" % [w["icon"], w["name"], "∞" if wid == rules.basic_of(my_seat) else "×%d" % n]
 		b.disabled = n <= 0
 		b.modulate = Color(1, 0.92, 0.55) if wid == weapon else Color(1, 1, 1, 0.75)
+	view.aim_weapon = weapon
+
+
+func _pick_slot(k: int) -> void:
+	var wid: String = rules.weapon_slots(my_seat)[k]
+	if rules.ammo(my_seat, wid) <= 0:
+		return
+	weapon = wid
+	Sfx.play("move", 1.2)
+	_refresh_weapons()
 
 
 func _pick_weapon(wid: String) -> void:
 	if rules.ammo(my_seat, wid) <= 0:
 		return
 	weapon = wid
-	Sfx.play("move", 1.2)
 	_refresh_weapons()
 
 
@@ -182,44 +203,101 @@ func _on_choice(buttons: Array, k: int, on_pick: Callable) -> void:
 	Sfx.play("move")
 
 
+# 캐릭터 고르기 칸: 6명을 3칸씩 2줄로, 아래에 설명 한 줄
+func _char_picker(o: Control, y: float) -> void:
+	GameUI.label(o, "내 캐릭터", 30, Rect2(0, y, 720, 46))
+	var buttons := []
+	for k in range(CannonRules.CHAR_ORDER.size()):
+		var cid: String = CannonRules.CHAR_ORDER[k]
+		var ch: Dictionary = CannonRules.CHARACTERS[cid]
+		var r := Rect2(40 + (k % 3) * 220, y + 50 + (k / 3) * 112, 200, 104)
+		var b := GameUI.button(o, "%s %s" % [ch["icon"], ch["name"]], r, Color("#3a4a5e"), _on_char.bind(buttons, k), 24)
+		buttons.append(b)
+	GameUI.highlight(buttons, CannonRules.CHAR_ORDER.find(my_char))
+	_char_desc = GameUI.label(o, "", 23, Rect2(20, y + 274, 680, 108))
+	_char_desc.add_theme_color_override("font_color", Color("#ffe08a"))
+	_show_char_desc()
+
+
+func _on_char(buttons: Array, k: int) -> void:
+	my_char = CannonRules.CHAR_ORDER[k]
+	_save()
+	GameUI.highlight(buttons, k)
+	_show_char_desc()
+	Sfx.play("move")
+	if not practice:
+		if Net.is_host:
+			_chars[Net.my_id()] = my_char
+			Net.send_game("chars", {"c": _chars})
+			_refresh_waiting_names()
+		else:
+			Net.send_game("char", {"c": my_char})
+
+
+func _show_char_desc() -> void:
+	if _char_desc == null:
+		return
+	var ch: Dictionary = CannonRules.CHARACTERS[my_char]
+	var b: Dictionary = CannonRules.WEAPONS[ch["basic"]]
+	var s: Dictionary = CannonRules.WEAPONS[ch["special"]]
+	_char_desc.text = "%s %s · 체력 %d\n기본 %s %s ∞ · 특별 %s %s ×%d\n✨ %s" % [ch["icon"], ch["name"], ch["hp"],
+			b["icon"], b["name"], s["icon"], s["name"], ch["count"], ch["trait"]]
+
+
 func _open_prep() -> void:
 	phase = "prep"
 	var o := _overlay_panel()
-	GameUI.label(o, "💥 포탄 언덕", 60, Rect2(0, 60, 720, 90))
-	GameUI.label(o, "화면을 뒤로 당겼다 놓으면 반대쪽으로 쏴요.\n바람을 읽고 상대 대포를 맞혀요!\n마지막까지 남은 사람이 승리.", 28, Rect2(30, 160, 660, 150))
-	GameUI.label(o, "💣 포탄 ∞   💥 큰 폭탄 ×1   🎆 세 갈래 ×2   ◀ ▶ 조금 이동", 24, Rect2(0, 320, 720, 60))
-	_choice_row(o, "상대 수", 420, ["🤖 1명", "🤖 2명", "🤖 3명"], ai_count - 1, func(i): ai_count = i + 1)
-	_choice_row(o, "상대 세기", 620, CannonAI.LEVELS.map(func(l): return l["name"]), ai_level, func(i): ai_level = i)
-	GameUI.button(o, "▶ 시작!", Rect2(40, 860, 640, 150), Color("#3d6a4f"), _start_practice, 48)
-	GameUI.button(o, "나가기", Rect2(40, 1050, 640, 110), Color("#5a3d3d"), _go_lobby, 34)
+	GameUI.label(o, "💥 포탄 언덕", 56, Rect2(0, 30, 720, 80))
+	GameUI.label(o, "화면을 뒤로 당겼다 놓으면 반대쪽으로 쏴요.\n바람을 읽고 상대 대포를 맞혀요! 마지막까지 남으면 승리.", 26, Rect2(20, 110, 680, 90))
+	_char_picker(o, 210)
+	_choice_row(o, "상대 수", 600, ["🤖 1명", "🤖 2명", "🤖 3명"], ai_count - 1, func(i): ai_count = i + 1)
+	_choice_row(o, "상대 세기", 775, CannonAI.LEVELS.map(func(l): return l["name"]), ai_level, func(i): ai_level = i)
+	GameUI.button(o, "▶ 시작!", Rect2(40, 950, 640, 140), Color("#3d6a4f"), _start_practice, 48)
+	GameUI.button(o, "나가기", Rect2(40, 1110, 640, 100), Color("#5a3d3d"), _go_lobby, 34)
 
 
 func _start_practice() -> void:
 	seats = [{"name": Net.my_name, "ai": null, "id": 1}]
+	var chars := [my_char]
 	for k in range(ai_count):
 		var ai := CannonAI.new()
 		ai.setup(ai_level, randi())
 		seats.append({"name": "🤖 " + CannonAI.LEVELS[ai_level]["name"], "ai": ai, "id": 0})
+		chars.append(ai.pick_char())
 	my_seat = 0
-	_begin(randi())
+	_begin(randi(), chars)
 
 
 func _open_waiting() -> void:
 	phase = "waiting"
+	_chars[Net.my_id()] = my_char
 	var o := _overlay_panel()
-	GameUI.label(o, "💥 포탄 언덕", 60, Rect2(0, 140, 720, 90))
-	var ids := Net.seat_ids(4)
-	var names := []
-	for k in range(ids.size()):
-		names.append(CannonRules.ANIMALS[k] + " " + Net.name_of(ids[k]))
-	GameUI.label(o, "\n".join(names), 36, Rect2(0, 270, 720, 260))
+	GameUI.label(o, "💥 포탄 언덕", 56, Rect2(0, 40, 720, 80))
+	_waiting_names = GameUI.label(o, "", 32, Rect2(0, 120, 720, 200))
+	_refresh_waiting_names()
+	_char_picker(o, 330)
 	if Net.is_host:
-		var go := GameUI.button(o, "", Rect2(40, 700, 640, 150), Color("#3d6a4f"), _host_start, 44)
+		var go := GameUI.button(o, "", Rect2(40, 740, 640, 150), Color("#3d6a4f"), _host_start, 44)
 		go.name = "go"
 		_update_go_button()
+		Net.send_game("chars", {"c": _chars})
 	else:
-		GameUI.label(o, "방장이 시작하기를 기다려요…", 32, Rect2(0, 720, 720, 80))
+		GameUI.label(o, "방장이 시작하기를 기다려요…", 32, Rect2(0, 760, 720, 80))
+		Net.send_game("char", {"c": my_char})
 	GameUI.button(o, "나가기", Rect2(40, 1050, 640, 110), Color("#5a3d3d"), _go_lobby, 34)
+
+
+# 기다리는 화면의 사람 목록 (고른 캐릭터 그림과 함께)
+func _refresh_waiting_names() -> void:
+	if _waiting_names == null or not is_instance_valid(_waiting_names):
+		return
+	var ids := Net.seat_ids(4)
+	var lines := []
+	for id in ids:
+		var cid: String = _chars.get(id, "")
+		var icon: String = CannonRules.CHARACTERS[cid]["icon"] if CannonRules.CHARACTERS.has(cid) else "❔"
+		lines.append("%s %s%s" % [icon, Net.name_of(id), " (나)" if id == Net.my_id() else ""])
+	_waiting_names.text = "\n".join(lines)
 
 
 func _update_go_button() -> void:
@@ -233,27 +311,37 @@ func _update_go_button() -> void:
 
 func _host_start() -> void:
 	var seed_value := randi()
-	Net.send_game("go", {"seed": seed_value})
-	_start_net(seed_value)
+	var chars := _seat_chars()
+	Net.send_game("go", {"seed": seed_value, "chars": chars})
+	_start_net(seed_value, chars)
 
 
-func _start_net(seed_value: int) -> void:
+# 자리 순서대로 고른 캐릭터 (안 고른 사람은 냥포병)
+func _seat_chars() -> Array:
+	var out := []
+	for id in Net.seat_ids(4):
+		out.append(_chars.get(id, "cat"))
+	return out
+
+
+func _start_net(seed_value: int, chars: Array) -> void:
 	seats = []
 	for id in Net.seat_ids(4):
 		seats.append({"name": Net.name_of(id), "ai": null, "id": id})
-	_begin(seed_value)
+	_begin(seed_value, chars)
 
 
 # ═══════════════ 경기 ═══════════════
 
-func _begin(seed_value: int) -> void:
+func _begin(seed_value: int, chars: Array) -> void:
 	_close_overlay()
+	_last_chars = chars
 	rules = CannonRules.new()
-	rules.setup(seats.size(), seed_value)
+	rules.setup(seats.size(), seed_value, chars)
 	view.rules = rules
 	view.my_seat = my_seat
 	view.aim_seat = -1
-	weapon = "shell"
+	weapon = rules.basic_of(my_seat)
 	phase = "play"
 	_synced_tc = 0
 	_pending_sync = {}
@@ -318,7 +406,7 @@ func _update_status() -> void:
 		status.text = "내 차례! 화면을 뒤로 당겼다 놓아요  ⏱%d" % maxi(0, ceili(turn_left))
 		status.add_theme_color_override("font_color", Color("#ffe08a"))
 	else:
-		status.text = "%s %s 차례…" % [CannonRules.ANIMALS[rules.turn], seats[rules.turn]["name"]]
+		status.text = "%s %s 차례…" % [rules.icon(rules.turn), seats[rules.turn]["name"]]
 		status.add_theme_color_override("font_color", Color.WHITE)
 
 
@@ -361,18 +449,23 @@ func _consume_events() -> void:
 					_show_banner("명중!", 0.6)
 			"dead":
 				Sfx.play("lose" if e["seat"] == my_seat else "clear3")
-				_show_banner("%s 탈락!" % CannonRules.ANIMALS[e["seat"]], 0.9)
+				_show_banner("%s 탈락!" % rules.icon(e["seat"]), 0.9)
 			"turn":
 				turn_left = CannonRules.TURN_TIME
 				_ai_wait = randf_range(0.9, 1.5)
 				var wv: float = e["wind"]
 				var arrows := "◀".repeat(clampi(int(absf(wv) / 50.0) + 1, 1, 3)) if wv < 0 else "▶".repeat(clampi(int(absf(wv) / 50.0) + 1, 1, 3))
 				wind_label.text = "🍃 바람 %s %d" % [arrows, int(absf(wv))] if absf(wv) >= 1.0 else "🍃 바람 없음"
+				# 내 캐릭터 특징도 짧게 (예: "🐱 균형 감각")
+				var trait_name: String = String(rules.char_of(my_seat)["trait"]).split(":")[0]
+				wind_label.text += "    %s %s" % [rules.icon(my_seat), trait_name]
+				if rules.tanks[e["seat"]].get("stuck", false):
+					_show_banner("🍯 꿀에 붙어서\n못 움직여요", 0.8)
 				if e["seat"] == my_seat:
 					_show_banner("내 차례!", 0.6)
 					Sfx.play("level", 1.2, -6.0)
 				if rules.ammo(my_seat, weapon) <= 0:
-					weapon = "shell"
+					weapon = rules.basic_of(my_seat)
 				_refresh_weapons()
 			"end":
 				get_tree().create_timer(1.2).timeout.connect(_show_result)
@@ -435,7 +528,18 @@ func _on_msg(id: int, kind: String, data: Dictionary) -> void:
 				_update_go_button()
 		"go":
 			if not Net.is_host:
-				_start_net(int(data["seed"]))
+				_start_net(int(data["seed"]), data.get("chars", []))
+		"char":
+			# 방장: 손님이 캐릭터를 고름 → 모두에게 목록을 다시 알림
+			if Net.is_host:
+				var cid := String(data.get("c", "cat"))
+				_chars[id] = cid if CannonRules.CHARACTERS.has(cid) else "cat"
+				Net.send_game("chars", {"c": _chars})
+				_refresh_waiting_names()
+		"chars":
+			if not Net.is_host:
+				_chars = data.get("c", {})
+				_refresh_waiting_names()
 		"aim":
 			if Net.is_host and phase == "play" and not rules.flying:
 				var seat := Net.seat_ids(4).find(id)
@@ -510,7 +614,7 @@ func _show_result() -> void:
 	if win:
 		for k in range(4):
 			fx.burst(Vector2(120 + k * 160, 260), CannonRules.COLORS[k], 26, 600.0, 10.0)
-	var title := "🏆 승리!" if win else ("🤝 무승부" if w == -2 else "%s %s 승리" % [CannonRules.ANIMALS[w], seats[w]["name"]])
+	var title := "🏆 승리!" if win else ("🤝 무승부" if w == -2 else "%s %s 승리" % [rules.icon(w), seats[w]["name"]])
 	var t := GameUI.label(o, title, 72 if win or w == -2 else 52, Rect2(0, 120, 720, 150))
 	t.pivot_offset = Vector2(360, 75)
 	t.scale = Vector2(0.4, 0.4)
@@ -520,7 +624,7 @@ func _show_result() -> void:
 	var lines := []
 	for k in order:
 		var tk: Dictionary = rules.tanks[k]
-		lines.append("%s %s   %s" % [CannonRules.ANIMALS[k], seats[k]["name"] + (" (나)" if k == my_seat else ""), "❤ %d" % tk["hp"] if tk["alive"] else "💀"])
+		lines.append("%s %s   %s" % [rules.icon(k), seats[k]["name"] + (" (나)" if k == my_seat else ""), "❤ %d" % tk["hp"] if tk["alive"] else "💀"])
 	GameUI.label(o, "\n".join(lines), 36, Rect2(0, 300, 720, 280))
 	if _authority():
 		GameUI.button(o, "🔁 한 번 더", Rect2(40, 800, 640, 150), Color("#3d6a4f"), _on_again_pressed, 46)
@@ -532,8 +636,8 @@ func _show_result() -> void:
 func _on_again_pressed() -> void:
 	var seed_value := randi()
 	if not practice:
-		Net.send_game("go", {"seed": seed_value})
-	_begin(seed_value)
+		Net.send_game("go", {"seed": seed_value, "chars": _last_chars})
+	_begin(seed_value, _last_chars)
 
 
 func _on_quit_pressed() -> void:

@@ -43,8 +43,9 @@ const LAND_SCENE := "res://scenes/land.tscn"
 const DOTS_SCENE := "res://scenes/dots.tscn"
 const PAINT_SCENE := "res://scenes/paint.tscn"
 const CANNON_SCENE := "res://scenes/cannon.tscn"
+const BOMB_SCENE := "res://scenes/bomb.tscn"
 const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE,
-		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE, "cannon": CANNON_SCENE}
+		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE, "cannon": CANNON_SCENE, "bomb": BOMB_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -318,7 +319,7 @@ func start_match(mode: String = "blocks") -> void:
 		return
 	if (mode == "kingdom" or mode == "land") and players.size() != 2:
 		return   # 왕국 대전·영토 작전은 1:1만
-	if (mode == "dots" or mode == "paint" or mode == "cannon") and players.size() > 4:
+	if (mode == "dots" or mode == "paint" or mode == "cannon" or mode == "bomb") and players.size() > 4:
 		return   # 상자 따먹기·색칠 대전은 4명까지
 	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
 	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})

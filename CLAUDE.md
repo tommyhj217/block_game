@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2칸 줄(포탄 언덕·색칠 대전·상자 따먹기·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전·▶ 포탄 언덕은 2~4명일 때만 보인다.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2칸 줄(폭탄 미로·포탄 언덕·색칠 대전·상자 따먹기·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전·▶ 포탄 언덕·▶ 폭탄 미로는 2~4명일 때만 보인다.
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)
@@ -37,7 +37,7 @@
 - `Net.match_mode`("blocks"/"hidden")로 어느 화면을 열지 정한다.
 
 ## 순발력 대결 (미니게임 모음)
-- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기(비슷한 색·중간에 색 바뀜), 💣 심지 폭탄(보이는 심지, 닿기 직전에 누르기), 🧭 화살표 따라(빨강은 반대쪽), ⚖️ 더 큰 쪽, 👀 다른 색 찾기, 🧱 탑 쌓기, 🤸 줄넘기, 🏹 움직이는 과녁, ➕ 빠른 계산. 한 대결은 기본 7판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7·10(PARTY_ROUND_CHOICES), 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
+- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 20가지(`Config.PARTY_GAMES`, 모두 폰 화면만 보고 하는 것): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기(비슷한 색·중간에 색 바뀜), 💣 심지 폭탄(보이는 심지, 닿기 직전에 누르기), 🧭 화살표 따라(빨강은 반대쪽), ⚖️ 더 큰 쪽, 👀 다른 색 찾기, 🧱 탑 쌓기, 🤸 줄넘기, 🏹 움직이는 과녁, ➕ 빠른 계산. 한 대결은 기본 7판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7·10(`PARTY_ROUND_CHOICES`, 기본 7), 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
 - 진행: 진행 담당(방장, 혼자 할 때는 나)이 `Net.send_party("round")` → 각자 게임 후 `"result"`(기록) → 진행 담당이 순위·점수(`PARTY_POINTS`)를 `"round_end"`로 → 마지막에 `"final"`. 기록을 `PARTY_WAIT_EXTRA`초 넘게 못 받으면 실패로 처리.
 - 판 번호마다 같은 난수 씨앗(`match_seed + 판×7919`)이라 숫자 배치·초록불 시각·두더지 순서가 모두에게 같다.
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.
@@ -58,6 +58,13 @@
 - `project.godot`의 `application/config/quit_on_go_back=false`. `Net._notification`이 `NOTIFICATION_WM_GO_BACK_REQUEST`를 받아 `Net.go_back()` → 지금 화면의 `on_back()`(없으면 로비로).
 - 놀이 화면: 혼자 하기·준비·끝 화면이면 로비로, 대결 중이면 "그만할까요?"(다시 누르면 닫힘). 블록 대전은 대전 중이면 `send_out` 후 나감. 로비: 방·방 찾기·설정 → 첫 화면, 첫 화면은 2초 안에 두 번 눌러야 앱 종료.
 - **새 놀이 화면을 만들면 `on_back()`을 꼭 넣는다.** 시험: `test_back.gd`.
+
+## 💣 폭탄 미로 (실시간, 2~4명)
+- 13×15칸 미로(홀수 칸 기둥, 상자 62%, 시작 자리 둘레는 빈칸). 방향 패드를 누르고 있는 동안 한 칸씩 움직이고, 💣로 발밑에 폭탄(2.2초 뒤 +자 폭발, 기둥에서 멈추고 첫 상자를 부숨, 옆 폭탄은 연쇄). 불길에 닿으면 탈락. 상자에서 아이템(🔥 불길+1, 💣 폭탄+1, 👟 빨라짐). 마지막 한 명 승리, 120초가 지나면 남은 사람 중 많이 잡은 사람.
+- `scripts/bomb_rules.gd` (`BombRules`): `update`, `set_want`, `place_bomb`, `_explode`, `blast_cells`, `encode`/`decode`. 숫자는 맨 위 상수.
+- `scripts/bomb_ai.gd` (`BombAI`): 위험 지도(폭탄 불길 자리) → 위험하면 안전한 칸으로 도망, 도망갈 길이 있을 때만 폭탄(연쇄로 일찍 터지는 것까지 계산), 곧 터질 칸은 지나가지 않음, 한 칸마다 다시 생각. 아이템 → 상자 옆 → 상대 쪽.
+- `scripts/bomb_view.gd` (`BombView`), `scripts/bomb_game.gd`, `scenes/bomb.tscn`: 왼쪽 둥근 방향 패드(미끄러져도 방향 바뀜) + 오른쪽 💣 버튼. 두 손가락을 함께 쓰도록 버튼 노드가 아니라 `_input`에서 손가락 번호마다 처리(Godot 버튼은 첫 손가락만 받음).
+- 연결: "hello" → "go"{seed} → 방장이 0.05초마다 `send_game_state`([encode..., 사건들]) → 손님 "want"{d}·"bomb" → "end". 시험: `test_bomb_rules.gd`, `test_bomb_ui.gd`, `test_bomb_net.gd`.
 
 ## 💥 포탄 언덕 (차례대로, 2~4명)
 - 기획(조사·고른 까닭·규칙·연결)은 [docs/cannon_plan.md](docs/cannon_plan.md). 언덕 위 대포를 화면을 뒤로 당겼다 놓아 쏜다. 바람이 차례마다 바뀌고, 폭발하면 땅이 파이고 둘레에 피해. 체력 100, 마지막 한 명 승리(30차례 넘으면 체력 많은 사람).

@@ -16,6 +16,7 @@ var _land_start_button: Button
 var _dots_start_button: Button
 var _paint_start_button: Button
 var _cannon_start_button: Button
+var _bomb_start_button: Button
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -162,6 +163,7 @@ func _build_main() -> void:
 	grid.add_theme_constant_override("v_separation", 12)
 	box.add_child(grid)
 	for b in [
+		_button(grid, "💣 폭탄 미로", func(): Net.start_practice("bomb"), Color("#8a3a3a")),
 		_button(grid, "💥 포탄 언덕", func(): Net.start_practice("cannon"), Color("#2f6f8a")),
 		_button(grid, "🎨 색칠 대전", func(): Net.start_practice("paint"), Color("#7a3f8a")),
 		_button(grid, "📦 상자 따먹기", func(): Net.start_practice("dots"), Color("#8a5a2b")),
@@ -219,6 +221,7 @@ func _build_host() -> void:
 	_dots_start_button = _button(grid, "▶ 📦 상자 따먹기", func(): Net.start_match("dots"), Color("#8a5a2b"))
 	_paint_start_button = _button(grid, "▶ 🎨 색칠 대전", func(): Net.start_match("paint"), Color("#7a3f8a"))
 	_cannon_start_button = _button(grid, "▶ 💥 포탄 언덕", func(): Net.start_match("cannon"), Color("#2f6f8a"))
+	_bomb_start_button = _button(grid, "▶ 💣 폭탄 미로", func(): Net.start_match("bomb"), Color("#8a3a3a"))
 	_land_start_button = _button(grid, "▶ 🗺️ 영토 (1:1)", func(): Net.start_match("land"), Color("#3f6f3a"))
 	_kingdom_start_button = _button(grid, "▶ ⚔️ 왕국 (1:1)", func(): Net.start_match("kingdom"), Color("#2f5f8a"))
 	_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
@@ -328,6 +331,7 @@ func _refresh_players() -> void:
 	_dots_start_button.visible = can_start and Net.players.size() <= 4   # 상자 따먹기는 2~4명
 	_paint_start_button.visible = can_start and Net.players.size() <= 4  # 색칠 대전도 2~4명
 	_cannon_start_button.visible = can_start and Net.players.size() <= 4 # 포탄 언덕도 2~4명
+	_bomb_start_button.visible = can_start and Net.players.size() <= 4   # 폭탄 미로도 2~4명
 	var ips := Net.local_ips()
 	_host_info.text = "내 번호: %s" % (", ".join(ips) if not ips.is_empty() else "없음 (와이파이를 확인해요)")
 

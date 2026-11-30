@@ -78,6 +78,22 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 
+# ─── 안드로이드 뒤로 가기 ───
+# _notification: 창·앱에 생긴 일(뒤로 가기 버튼 등)을 알려 주는 함수. 어느 화면이든 Net이 받아서
+# 지금 화면의 on_back()을 부른다. (project.godot의 quit_on_go_back=false라서 앱이 바로 꺼지지 않음)
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back()
+
+
+func go_back() -> void:
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("on_back"):
+		scene.on_back()
+	else:
+		get_tree().change_scene_to_file(LOBBY_SCENE)
+
+
 func my_id() -> int:
 	return multiplayer.get_unique_id()
 

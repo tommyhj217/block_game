@@ -103,6 +103,11 @@ func _ready() -> void:
 		_next_at = 0.8   # 잠깐 뒤 첫 판 시작 (모두 화면을 여는 시간)
 
 
+# 안드로이드 뒤로 가기 = 🏠
+func on_back() -> void:
+	get_tree().change_scene_to_file(Net.LOBBY_SCENE)
+
+
 func _is_leader() -> bool:
 	return practice or Net.is_host
 

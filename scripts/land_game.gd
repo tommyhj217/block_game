@@ -852,6 +852,16 @@ func _on_quit_pressed() -> void:
 	_button(_overlay, "그만하기", Rect2(40, 810, 640, 130), Color("#5a3d3d"), _go_lobby, 40)
 
 
+# 안드로이드 뒤로 가기: 준비·기다림·끝 화면이면 나가고, 경기 중이면 "그만할까요?"(한 번 더 누르면 닫힘)
+func on_back() -> void:
+	if phase in ["prep", "waiting", "over"]:
+		_go_lobby()
+	elif _overlay != null:
+		_close_overlay()
+	else:
+		_on_quit_pressed()
+
+
 func _go_lobby() -> void:
 	if not practice and phase != "over":
 		Net.send_land("leave", {})

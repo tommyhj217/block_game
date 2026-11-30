@@ -1073,3 +1073,10 @@ func _result_button(text: String, callback: Callable) -> Button:
 
 func _go_lobby() -> void:
 	get_tree().change_scene_to_file(Net.LOBBY_SCENE)
+
+
+# 안드로이드 뒤로 가기: 대전 중이면 탈락으로 알리고 나간다
+func on_back() -> void:
+	if not practice and not finished and not board.game_over:
+		Net.send_out()
+	_go_lobby()

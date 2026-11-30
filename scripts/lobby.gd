@@ -106,8 +106,29 @@ func _button(box: Control, text: String, callback: Callable, color := Color("#3a
 
 
 func _show(page_name: String) -> void:
+	_page = page_name
 	for key in _pages:
 		_pages[key].visible = key == page_name
+
+
+var _page := "main"          # 지금 보이는 화면
+var _back_at := -10.0        # 첫 화면에서 뒤로 가기를 누른 시각 (두 번 누르면 앱 끄기)
+
+
+# 안드로이드 뒤로 가기: 방·방 찾기·설정 화면이면 한 단계 뒤로, 첫 화면이면 두 번 눌러야 앱이 꺼진다
+func on_back() -> void:
+	match _page:
+		"main":
+			var now := Time.get_ticks_msec() / 1000.0
+			if now - _back_at < 2.0:
+				get_tree().quit()
+			else:
+				_back_at = now
+				_main_message.text = "한 번 더 누르면 나가요"
+		"party_settings":
+			_show(_ps_back)
+		_:
+			_on_leave_pressed()   # 방(방장·손님)·방 찾기 → 방에서 나가고 첫 화면
 
 
 # ─── 첫 화면 ───

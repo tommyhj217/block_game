@@ -582,6 +582,11 @@ func _fmt(sec: float) -> String:
 	return "%02d:%02d" % [int(sec) / 60, int(sec) % 60]
 
 
+# 안드로이드 뒤로 가기 = 🏠
+func on_back() -> void:
+	_on_home()
+
+
 func _on_home() -> void:
 	if not practice and not finished:
 		Net.send_score(-1)   # 대결 중에 나가면 그만둔 것으로 알림

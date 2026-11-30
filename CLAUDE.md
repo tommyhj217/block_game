@@ -37,7 +37,7 @@
 - `Net.match_mode`("blocks"/"hidden")로 어느 화면을 열지 정한다.
 
 ## 순발력 대결 (미니게임 모음)
-- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기(비슷한 색·중간에 색 바뀜), 💣 심지 폭탄(보이는 심지, 닿기 직전에 누르기). 한 대결은 기본 5판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7, 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
+- `scripts/party_game.gd`, `scenes/party.tscn`. 미니게임 13가지(`Config.PARTY_GAMES`): 🟢 초록불 누르기, 👆 연타, 🔢 숫자 차례로, 🔍 같은 그림 찾기, 🎨 글자 색 맞히기, ⏱ 딱 5초 멈추기, 🐹 두더지 잡기(16칸·🌟3점·💣−3), 🐟 몇 마리일까, 🧠 반짝 순서 기억, 🎯 가운데 멈추기, 🧺 과일 받기, 🎈 색 풍선 터뜨리기(비슷한 색·중간에 색 바뀜), 💣 심지 폭탄(보이는 심지, 닿기 직전에 누르기), 🧭 화살표 따라(빨강은 반대쪽), ⚖️ 더 큰 쪽, 👀 다른 색 찾기, 🧱 탑 쌓기, 🤸 줄넘기, 🏹 움직이는 과녁, ➕ 빠른 계산. 한 대결은 기본 7판, 판마다 겹치지 않게 무작위. ⚙ 순발력 설정(`Net.party_settings`, `[party_settings]`에 저장, `_begin`의 options로 `Net.match_options`에 전달): 판 수 3·5·7·10(PARTY_ROUND_CHOICES), 미니게임 켜고 끄기(최소 3개), 팀전(4명 이상 짝수, `teams` 🔴0·🔵1), 🎁 꼴찌 도움(`_pick_helped`, `_helped_value`: 시간 15%↓·개수 20%↑). 기획(고르는 기준, 실력 종류, 점수)은 [docs/party_plan.md](docs/party_plan.md).
 - 진행: 진행 담당(방장, 혼자 할 때는 나)이 `Net.send_party("round")` → 각자 게임 후 `"result"`(기록) → 진행 담당이 순위·점수(`PARTY_POINTS`)를 `"round_end"`로 → 마지막에 `"final"`. 기록을 `PARTY_WAIT_EXTRA`초 넘게 못 받으면 실패로 처리.
 - 판 번호마다 같은 난수 씨앗(`match_seed + 판×7919`)이라 숫자 배치·초록불 시각·두더지 순서가 모두에게 같다.
 - 혼자 연습: 게임마다 최고 기록을 `user://settings.cfg`의 `[party] best_<게임>`에 저장.
@@ -61,8 +61,12 @@
 
 ## 💥 포탄 언덕 (차례대로, 2~4명)
 - 기획(조사·고른 까닭·규칙·연결)은 [docs/cannon_plan.md](docs/cannon_plan.md). 언덕 위 대포를 화면을 뒤로 당겼다 놓아 쏜다. 바람이 차례마다 바뀌고, 폭발하면 땅이 파이고 둘레에 피해. 체력 100, 마지막 한 명 승리(30차례 넘으면 체력 많은 사람).
-- `scripts/cannon_rules.gd` (`CannonRules`): 땅 높이 배열(`heights`, x마다 y), 포탄 물리(`step`, 중력·바람, `DT` 1/120), `_explode`(땅 파기·거리 비례 피해), `_settle`(떨어짐 피해·탈락·다음 차례·새 바람), 무기 `WEAPONS`(💣 무한, 💥 ×1, 🎆 세 갈래 ×2), 이동 `MOVE_FUEL`, `trace`(AI용 미리 쏴 보기), `snapshot`/`apply_snapshot`.
-- `scripts/cannon_ai.gd` (`CannonAI`): 각도 16 × 힘 15가지를 `trace`로 쏴 보고 목표에 가장 가까운 값. 어려움은 약한 상대를 노리고 무기를 고름.
+- **캐릭터 6명**(`CHARACTERS`, 준비 화면에서 고름, `[cannon] char` 저장): 기본 포탄(무한)·특별 포탄(개수 제한)·특징이 모두 다르다.
+  🐱 냥포병 🧶실뭉치 / 💥큰 폭탄×2 / 바람 절반 · 🐶 멍멍 저격수 🦴뼈다귀(빠름) / 🎯저격탄×3(바람 무시) / 조준선 2배 ·
+  🐸 개굴 땅파기 💧물방울(한 번 튕김) / ⛏굴착탄×2 / 떨어져도 안 다침 · 🐥 삐약 폭죽 🍬사탕 세 알 / 🎇다섯 갈래×2 / 이동 100 ·
+  🐻 곰 탱커 🪨바위(무거움) / 🍯꿀단지×2(맞은 대포 다음 차례 못 움직임) / 체력 130·피해 15%↓·느림 · 🐰 깡총 토끼 🥕당근 / 🌀순간 이동×2 / 이동 160.
+- `scripts/cannon_rules.gd` (`CannonRules`): 땅 높이 배열(`heights`), 포탄 물리(`step`: 중력×무게, 바람×`wind_factor`, 튕김), `_explode`(땅 파기·거리 비례 피해×armor, 순간 이동, 꿀 `stuck`), `_settle`(떨어짐 피해(no_fall 제외)·탈락·다음 차례·새 바람), `weapon_slots`(기본·특별 2칸), `fuel`(꿀이면 0), `trace`(AI·조준선용, 바람·무게 배수), `snapshot`/`apply_snapshot`.
+- `scripts/cannon_ai.gd` (`CannonAI`): 각도 16 × 힘 15가지를 `trace`로 쏴 보고 목표에 가장 가까운 값(포탄마다 속도·무게·바람 반영). 어려움은 약한 상대를 노리고 특별 포탄을 상황에 맞게 씀. AI 캐릭터는 무작위.
 - `scripts/cannon_view.gd` (`CannonView`): 하늘·해·바람 따라 흐르는 구름, 언덕 다각형, 대포(동물·포신·체력 막대), 포탄 꼬리, 폭발·흙 조각, 피해 숫자, 조준선(처음 0.45초만 점으로).
 - `scripts/cannon_game.gd`, `scenes/cannon.tscn`: 화면 어디서든 당기기 → 반대쪽으로 쏨(25px 미만이면 취소), 무기 버튼 3개, ◀ ▶ 누르고 있으면 이동. 시간 초과는 넘김.
 - 연결: "hello" → 각자 캐릭터를 골라 "char"(손님→방장)·"chars"(방장→모두) → "go"{seed, chars} → 차례인 손님 "aim"{tc, w, a, p, x} → 방장 확인 후 "fire" → 모두 굴림 → 방장 "sync"{tc, snap}(손님은 자기 포탄 연출이 끝난 뒤 맞춤, 맞춘 차례에서만 조작). "again"은 "go"로.

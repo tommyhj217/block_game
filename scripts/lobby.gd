@@ -370,15 +370,15 @@ func _build_party_settings() -> void:
 	_title(box, "나올 미니게임 (눌러서 켜고 끄기)", 26)
 	# GridContainer: 칸을 정해진 열 수로 줄 맞춰 놓아 주는 상자
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.columns = 4   # 미니게임이 20개라 4칸씩
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	for id in Config.PARTY_GAMES:
 		var info: Dictionary = Config.PARTY_GAMES[id]
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(193, 84)
-		b.add_theme_font_size_override("font_size", 22)
+		b.custom_minimum_size = Vector2(144, 74)
+		b.add_theme_font_size_override("font_size", 19)
 		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.focus_mode = Control.FOCUS_NONE
 		b.pressed.connect(_ps_toggle_game.bind(id))   # bind: 누른 게임 이름표를 함께 넘긴다
@@ -416,7 +416,7 @@ func _ps_refresh() -> void:
 
 
 func _ps_cycle_rounds() -> void:
-	var order := [3, 5, 7]
+	var order: Array = Config.PARTY_ROUND_CHOICES
 	var now := order.find(int(Net.party_settings["rounds"]))
 	Net.party_settings["rounds"] = order[(now + 1) % order.size()]
 	Net.save_party_settings()

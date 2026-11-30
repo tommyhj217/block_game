@@ -144,7 +144,8 @@ const HIDDEN_STAGES := [
 ]
 
 # ─── 순발력 대결 (미니게임 모음) ───
-const PARTY_ROUNDS := 5               # 한 번에 하는 판 수 (판마다 다른 미니게임)
+const PARTY_ROUNDS := 7               # 한 번에 하는 판 수 (판마다 다른 미니게임)
+const PARTY_ROUND_CHOICES := [3, 5, 7, 10]   # 순발력 설정에서 고를 수 있는 판 수
 const PARTY_POINTS := [5, 3, 2, 1]    # 판 순위별 점수 (1등 5점, 2등 3점 …, 나머지와 실패는 0점)
 const PARTY_INTRO_TIME := 2.6         # 판 시작 전 게임 이름과 규칙을 보여 주는 시간(초)
 const PARTY_COUNTDOWN := 3            # 규칙 뒤 3, 2, 1
@@ -171,6 +172,14 @@ const PARTY_GAMES := {
 	"catch":  {"icon": "🧺", "name": "과일 받기", "rule": "바구니를 움직여 과일을 받아요! 💣는 피해요 (-2)", "limit": 10.0, "low": false},
 	"balloon": {"icon": "🎈", "name": "색 풍선 터뜨리기", "rule": "말한 색 풍선만! 비슷한 색 조심, 중간에 색이 바뀌어요. 틀리면 -2", "limit": 10.0, "low": false},
 	"chicken": {"icon": "💣", "name": "심지 폭탄", "rule": "불꽃이 폭탄에 닿기 직전에 눌러요! 닿으면 펑", "limit": 14.0, "low": true},
+	# ─ 새로 넣은 것 (폰만으로, 말 안 해도 되는 게임) ─
+	"arrow":  {"icon": "🧭", "name": "화살표 따라", "rule": "파란 화살표는 같은 쪽, 빨간 화살표는 반대쪽! (10개)", "limit": 20.0, "low": true},
+	"bigger": {"icon": "⚖️", "name": "더 큰 쪽", "rule": "두 쪽 중 더 큰 수를 눌러요! 덧셈도 나와요 (6문제)", "limit": 20.0, "low": true},
+	"shade":  {"icon": "👀", "name": "다른 색 찾기", "rule": "딱 하나만 색이 살짝 달라요. 찾아서 눌러요! (4판)", "limit": 25.0, "low": true},
+	"stack":  {"icon": "🧱", "name": "탑 쌓기", "rule": "움직이는 블록을 눌러 떨어뜨려요. 겹친 만큼만 남아요!", "limit": 15.0, "low": false},
+	"jump":   {"icon": "🤸", "name": "줄넘기", "rule": "줄이 발밑에 올 때 점프! 갈수록 빨라져요", "limit": 15.0, "low": false},
+	"target": {"icon": "🏹", "name": "움직이는 과녁", "rule": "통통 튀는 과녁을 8번 맞혀요! 빗맞히면 +1초", "limit": 20.0, "low": true},
+	"calc":   {"icon": "➕", "name": "빠른 계산", "rule": "덧셈·뺄셈·곱셈 5문제를 빨리 풀어요!", "limit": 25.0, "low": true},
 }
 
 # ─── 네트워크 ───

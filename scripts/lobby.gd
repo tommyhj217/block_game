@@ -15,6 +15,7 @@ var _kingdom_start_button: Button
 var _land_start_button: Button
 var _dots_start_button: Button
 var _paint_start_button: Button
+var _cannon_start_button: Button
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -151,17 +152,19 @@ func _build_main() -> void:
 	name_row.add_child(_name_edit)
 	box.add_child(name_row)
 
-	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 106
-	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 106
+	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 96
+	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 96
 	# 혼자 하는 놀이 네 가지: 2×2 칸 (GridContainer = 정해진 열 수로 줄 맞춰 놓는 상자)
+	box.add_theme_constant_override("separation", 16)   # 놀이가 많아서 줄 사이를 조금 좁힘
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 12)
 	box.add_child(grid)
 	for b in [
-		_button(grid, "📦 상자 따먹기", func(): Net.start_practice("dots"), Color("#8a5a2b")),
+		_button(grid, "💥 포탄 언덕", func(): Net.start_practice("cannon"), Color("#2f6f8a")),
 		_button(grid, "🎨 색칠 대전", func(): Net.start_practice("paint"), Color("#7a3f8a")),
+		_button(grid, "📦 상자 따먹기", func(): Net.start_practice("dots"), Color("#8a5a2b")),
 		_button(grid, "🗺️ 영토 작전", func(): Net.start_practice("land"), Color("#3f6f3a")),
 		_button(grid, "⚔️ 왕국 대전", func(): Net.start_practice("kingdom"), Color("#2f5f8a")),
 		_button(grid, "🎮 블록 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
@@ -169,8 +172,8 @@ func _build_main() -> void:
 		_button(grid, "⚡ 순발력", func(): Net.start_practice("party"), Color("#7a4a3a")),
 		_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("main"), Color("#4a4f63")),
 	]:
-		b.custom_minimum_size = Vector2(294, 92)
-		b.add_theme_font_size_override("font_size", 32)
+		b.custom_minimum_size = Vector2(294, 84)
+		b.add_theme_font_size_override("font_size", 31)
 
 	_main_message = _title(box, "", 30)
 	var help := _title(box, "같이 하려면 한 명이 핫스팟을 켜고\n다른 사람은 그 와이파이에 연결해요", 26)
@@ -215,6 +218,7 @@ func _build_host() -> void:
 	_party_start_button = _button(grid, "▶ 순발력", func(): Net.start_match("party"), Color("#7a4a3a"))
 	_dots_start_button = _button(grid, "▶ 📦 상자 따먹기", func(): Net.start_match("dots"), Color("#8a5a2b"))
 	_paint_start_button = _button(grid, "▶ 🎨 색칠 대전", func(): Net.start_match("paint"), Color("#7a3f8a"))
+	_cannon_start_button = _button(grid, "▶ 💥 포탄 언덕", func(): Net.start_match("cannon"), Color("#2f6f8a"))
 	_land_start_button = _button(grid, "▶ 🗺️ 영토 (1:1)", func(): Net.start_match("land"), Color("#3f6f3a"))
 	_kingdom_start_button = _button(grid, "▶ ⚔️ 왕국 (1:1)", func(): Net.start_match("kingdom"), Color("#2f5f8a"))
 	_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
@@ -323,6 +327,7 @@ func _refresh_players() -> void:
 	_land_start_button.visible = Net.players.size() == 2
 	_dots_start_button.visible = can_start and Net.players.size() <= 4   # 상자 따먹기는 2~4명
 	_paint_start_button.visible = can_start and Net.players.size() <= 4  # 색칠 대전도 2~4명
+	_cannon_start_button.visible = can_start and Net.players.size() <= 4 # 포탄 언덕도 2~4명
 	var ips := Net.local_ips()
 	_host_info.text = "내 번호: %s" % (", ".join(ips) if not ips.is_empty() else "없음 (와이파이를 확인해요)")
 

@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2×4 칸(상자 따먹기·색칠 대전·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전은 2~4명일 때만 보인다.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2칸 줄(포탄 언덕·색칠 대전·상자 따먹기·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전·▶ 포탄 언덕은 2~4명일 때만 보인다.
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)
@@ -53,6 +53,20 @@
 - 연결(`Net.send_game` / `game_msg`): 손님 "hello" → 방장이 판 크기 골라 ▶ 시작 "go"{size, first} → 손님 "pick"{n, e} → 방장 확인 후 "move"{n, e} → 모두 같은 순서로 긋기. "again". 자리 순서는 `Net.seat_ids(4)`.
 - `scripts/game_ui.gd` (`GameUI`): 큰 버튼, 글자, 사람 칩 줄(`draw_chips`), 진동 — 상자 따먹기·색칠 대전 공용.
 - 시험: `test_dots_rules.gd`(규칙·AI 세기), `test_dots_ui.gd`(미리 보기·긋기·위험 표시·끝), `test_dots_net.gd`(창 두 개, 두 폰 판 해시 비교).
+
+## 📱 안드로이드 뒤로 가기
+- `project.godot`의 `application/config/quit_on_go_back=false`. `Net._notification`이 `NOTIFICATION_WM_GO_BACK_REQUEST`를 받아 `Net.go_back()` → 지금 화면의 `on_back()`(없으면 로비로).
+- 놀이 화면: 혼자 하기·준비·끝 화면이면 로비로, 대결 중이면 "그만할까요?"(다시 누르면 닫힘). 블록 대전은 대전 중이면 `send_out` 후 나감. 로비: 방·방 찾기·설정 → 첫 화면, 첫 화면은 2초 안에 두 번 눌러야 앱 종료.
+- **새 놀이 화면을 만들면 `on_back()`을 꼭 넣는다.** 시험: `test_back.gd`.
+
+## 💥 포탄 언덕 (차례대로, 2~4명)
+- 기획(조사·고른 까닭·규칙·연결)은 [docs/cannon_plan.md](docs/cannon_plan.md). 언덕 위 대포를 화면을 뒤로 당겼다 놓아 쏜다. 바람이 차례마다 바뀌고, 폭발하면 땅이 파이고 둘레에 피해. 체력 100, 마지막 한 명 승리(30차례 넘으면 체력 많은 사람).
+- `scripts/cannon_rules.gd` (`CannonRules`): 땅 높이 배열(`heights`, x마다 y), 포탄 물리(`step`, 중력·바람, `DT` 1/120), `_explode`(땅 파기·거리 비례 피해), `_settle`(떨어짐 피해·탈락·다음 차례·새 바람), 무기 `WEAPONS`(💣 무한, 💥 ×1, 🎆 세 갈래 ×2), 이동 `MOVE_FUEL`, `trace`(AI용 미리 쏴 보기), `snapshot`/`apply_snapshot`.
+- `scripts/cannon_ai.gd` (`CannonAI`): 각도 16 × 힘 15가지를 `trace`로 쏴 보고 목표에 가장 가까운 값. 어려움은 약한 상대를 노리고 무기를 고름.
+- `scripts/cannon_view.gd` (`CannonView`): 하늘·해·바람 따라 흐르는 구름, 언덕 다각형, 대포(동물·포신·체력 막대), 포탄 꼬리, 폭발·흙 조각, 피해 숫자, 조준선(처음 0.45초만 점으로).
+- `scripts/cannon_game.gd`, `scenes/cannon.tscn`: 화면 어디서든 당기기 → 반대쪽으로 쏨(25px 미만이면 취소), 무기 버튼 3개, ◀ ▶ 누르고 있으면 이동. 시간 초과는 넘김.
+- 연결: "hello" → "go"{seed} → 차례인 손님 "aim"{tc, w, a, p, x} → 방장 확인 후 "fire" → 모두 굴림 → 방장 "sync"{tc, snap}(손님은 자기 포탄 연출이 끝난 뒤 맞춤, 맞춘 차례에서만 조작). "again"은 "go"로.
+- 시험: `test_cannon_rules.gd`, `test_cannon_ui.gd`, `test_cannon_net.gd`(창 두 개, 체력·지형 해시 비교).
 
 ## 🎨 땅따먹기 색칠 대전 (실시간, 2~4명, 60초)
 - 각자 동물(🐱🐶🐸🐥)이 0.14초마다 한 칸씩 달리며 지나간 칸을 칠한다. 내 색으로 **빙 둘러싼 곳**(벽에 닿지 않고 다른 사람이 안에 없는 덩어리)은 한꺼번에 내 색. 아이템 💣(5×5 칠하기)·⚡(3초 두 배 속도)·❄️(다른 사람 1.5초 멈춤). 60초 뒤 가장 많이 칠한 사람 승리.

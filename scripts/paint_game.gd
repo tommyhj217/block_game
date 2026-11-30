@@ -9,6 +9,9 @@ const STAGE_SIZE := Vector2(720, 1280)
 const BOARD_POS := Vector2(24, 132)
 const SETTINGS_PATH := "user://settings.cfg"
 const SWIPE_MIN := 28.0
+const PAD_CENTER := Vector2(360, 1128)   # 방향 패드 가운데
+const PAD_R := 140.0                     # 방향 패드 반지름
+const PAD_DEAD := 22.0                   # 가운데 이만큼은 방향 없음
 const COUNTDOWN := 3.0
 
 var practice := true
@@ -25,6 +28,9 @@ var _swipe_from := Vector2(-1, -1)
 var _told_10 := false
 var _tick_sound := -1
 var _last_state_at := 0.0
+var _pad_finger := -1                  # 패드를 누르고 있는 손가락 번호
+var _pad_dir := Vector2i.ZERO          # 패드에서 지금 누르고 있는 방향
+var pad: Control
 
 var stage: Control
 var view: PaintView
@@ -93,12 +99,14 @@ func _build_ui() -> void:
 	view.position = BOARD_POS
 	view.size = Vector2(PaintRules.COLS, PaintRules.ROWS) * 42.0
 	stage.add_child(view)
-	# 화살표 버튼 (누르는 순간 바로 바뀌게 button_down)
-	var arrows := [["▲", Vector2i(0, -1), Rect2(285, 990, 150, 128)], ["◀", Vector2i(-1, 0), Rect2(115, 1066, 160, 128)],
-			["▶", Vector2i(1, 0), Rect2(445, 1066, 160, 128)], ["▼", Vector2i(0, 1), Rect2(285, 1142, 150, 128)]]
-	for a in arrows:
-		var b := GameUI.button(stage, a[0], a[2], Color("#4a4166"), func(): pass, 54)
-		b.button_down.connect(_turn.bind(a[1]))
+	# 방향 패드: 버튼 4개가 아니라 하나의 둥근 패드. 손가락이 어디에 있는지를 계속 보고 방향을 정하므로
+	# 누른 채 ▲에서 ▶로 미끄러져도 바로 바뀐다. (버튼은 누르는 순간에만 알아채서 미끄러지면 놓쳤음)
+	pad = Control.new()
+	pad.position = PAD_CENTER - Vector2(PAD_R, PAD_R)
+	pad.size = Vector2(PAD_R, PAD_R) * 2.0
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(pad)
+	pad.draw.connect(_draw_pad)
 	var help := GameUI.label(stage, "판을\n쓱 밀어도\n돼요", 20, Rect2(612, 1010, 104, 110))
 	help.modulate = Color(1, 1, 1, 0.55)
 	banner = GameUI.label(stage, "", 80, Rect2(0, 440, 720, 240))
@@ -111,6 +119,34 @@ func _build_ui() -> void:
 
 func _center_stage() -> void:
 	stage.position = ((get_viewport_rect().size - STAGE_SIZE) / 2.0).floor()
+
+
+# 방향 패드 그리기: 둥근 바탕 + 화살표 4개, 지금 가는 방향은 밝게
+func _draw_pad() -> void:
+	var c := Vector2(PAD_R, PAD_R)
+	pad.draw_circle(c, PAD_R, Color("#3a3156"))
+	pad.draw_circle(c, PAD_R * 0.32, Color("#2a2340"))
+	var cur: Vector2i = rules.want[my_seat] if rules.want.size() > my_seat else Vector2i.ZERO
+	for d in PaintRules.DIRS:
+		var dv := Vector2(d)
+		var at := c + dv * PAD_R * 0.66
+		var on: bool = d == cur
+		var pressed: bool = d == _pad_dir
+		pad.draw_circle(at, PAD_R * 0.3, Color("#6a5a9a") if pressed else (Color("#4f4475") if on else Color("#433a63")))
+		var side := Vector2(-dv.y, dv.x)
+		var tip := at + dv * 24.0
+		pad.draw_colored_polygon(PackedVector2Array([tip, at - dv * 10.0 + side * 22.0, at - dv * 10.0 - side * 22.0]),
+				Color.WHITE if on else Color(1, 1, 1, 0.55))
+
+
+# 패드 위 손가락 자리 → 방향 (가운데 가까우면 없음)
+func _pad_dir_at(p: Vector2) -> Vector2i:
+	var d := p - PAD_CENTER
+	if d.length() < PAD_DEAD or d.length() > PAD_R + 60.0:
+		return Vector2i.ZERO
+	if absf(d.x) > absf(d.y):
+		return Vector2i(1, 0) if d.x > 0 else Vector2i(-1, 0)
+	return Vector2i(0, 1) if d.y > 0 else Vector2i(0, -1)
 
 
 # 위쪽 색 비율 막대
@@ -255,6 +291,7 @@ func _begin(seed_value: int) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	bar.queue_redraw()
+	pad.queue_redraw()
 	match phase:
 		"count":
 			var before := ceili(_count)
@@ -347,6 +384,23 @@ func _turn(d: Vector2i) -> void:
 func _input(event: InputEvent) -> void:
 	if (phase != "play" and phase != "count") or _overlay != null:
 		return
+	# 방향 패드: 어느 손가락이든, 누를 때와 끌 때 모두 지금 자리로 방향을 정한다
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		var pp: Vector2 = event.position - stage.position
+		var pressed: bool = event is InputEventScreenDrag or event.pressed
+		if pressed and (_pad_finger == -1 or _pad_finger == event.index) and (_pad_finger != -1 or pp.distance_to(PAD_CENTER) <= PAD_R + 20.0):
+			_pad_finger = event.index
+			var d := _pad_dir_at(pp)
+			if d != Vector2i.ZERO and d != _pad_dir:
+				_pad_dir = d
+				_turn(d)
+			pad.queue_redraw()
+			return
+		if not pressed and event.index == _pad_finger:
+			_pad_finger = -1
+			_pad_dir = Vector2i.ZERO
+			pad.queue_redraw()
+			return
 	if event is InputEventScreenTouch and event.index == 0:
 		var p: Vector2 = event.position - stage.position
 		_swipe_from = p if event.pressed and p.y < 980.0 else Vector2(-1, -1)

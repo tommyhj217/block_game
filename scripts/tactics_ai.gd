@@ -27,6 +27,25 @@ func pick_army() -> Array:
 	return TacticsRules.PRESETS[names[rng.randi_range(0, names.size() - 1)]].duplicate()
 
 
+# AI 장군 (무작위)
+func pick_general() -> String:
+	return TacticsRules.GENERAL_ORDER[rng.randi_range(0, TacticsRules.GENERAL_ORDER.size() - 1)]
+
+
+# AI 부대: 책사 장군이면 12점이라 병사 하나를 더 붙임
+func pick_army_for(general: String) -> Array:
+	var army := pick_army()
+	if general == "owl":
+		for k in ["sword", "archer", "healer", "spear"]:
+			var more := army + [k]
+			if more.size() <= TacticsRules.MAX_UNITS and TacticsRules.army_cost(more) <= TacticsRules.budget_for(general):
+				return more
+		var more2 := army + ["horse"]
+		if TacticsRules.army_cost(more2) <= TacticsRules.budget_for(general) and more2.size() <= TacticsRules.MAX_UNITS:
+			return more2
+	return army
+
+
 # 다음 행동 하나 {uid, to, target}. 더 할 게 없으면 {} (차례 끝)
 func choose(r: TacticsRules, side: int) -> Dictionary:
 	var cands := []
@@ -78,7 +97,7 @@ func evaluate(r: TacticsRules, side: int) -> float:
 	for u in r.units:
 		if u["hp"] <= 0:
 			continue
-		var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
+		var inf: Dictionary = r.info(u["id"])
 		var v: float = VALUE[u["kind"]] * (0.35 + 0.65 * float(u["hp"]) / float(inf["hp"]))
 		var sign := 1.0 if u["side"] == side else -1.0
 		s += v * sign
@@ -101,9 +120,8 @@ func _threat(r: TacticsRules, side: int) -> float:
 	var foe := 1 - side
 	var best := []
 	for u in r.units:
-		if u["side"] != foe or u["hp"] <= 0 or int(TacticsRules.UNITS[u["kind"]]["atk"]) <= 0:
+		if u["side"] != foe or u["hp"] <= 0 or int(r.info(u["id"])["atk"]) <= 0:
 			continue   # 치유사는 공격을 못 하니 위협 아님
-		var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
 		var top := 0.0
 		var reach := _reach_as_if(r, u)
 		for to in reach:
@@ -113,7 +131,7 @@ func _threat(r: TacticsRules, side: int) -> float:
 				for h in hits:
 					var target: Dictionary = r.unit(h[0])
 					var dmg: int = mini(int(h[1]), int(target["hp"]))
-					var per: float = VALUE[target["kind"]] / float(TacticsRules.UNITS[target["kind"]]["hp"])
+					var per: float = VALUE[target["kind"]] / float(r.max_hp(h[0]))
 					if target["kind"] == "king":
 						per *= 3.0
 						if dmg >= int(target["hp"]):

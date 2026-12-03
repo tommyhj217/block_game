@@ -11,6 +11,12 @@
 #   숲 −1     : 숲에 선 병사가 받는 피해
 #   방패 −1   : 옆에 아군 방패병이 붙어 있으면 받는 피해
 #   반격      : 근접으로 맞고 살아남으면 1 (창병은 2, 기병에게는 3) 돌려줌
+#
+# 장군 (부대마다 하나 고름, 👑 대장 자리에 섬. 쓰러지면 패배)
+#   🦁 용맹 : 호령 — 장군 바로 옆 칸에서 내 병사가 치면 +1 (장군은 공격 2)
+#   🏰 성벽 : 장군 체력 8, 방패병 지키기가 −2이고 장군도 옆 아군을 지킴(−2)
+#   🌪 질풍 : 내 병사 모두 이동 +1 (장군은 체력 5)
+#   🦉 책사 : 부대 점수 12점 (장군은 체력 4)
 class_name TacticsRules
 extends RefCounted
 
@@ -50,6 +56,15 @@ const UNITS := {
 	"mage": {"icon": "🔮", "name": "마법사", "cost": 3, "hp": 3, "move": 1, "atk": 1, "rmin": 1, "rmax": 2, "skill": "번개: 맞은 적과 그 옆에 붙은 적 모두 피해"},
 	"healer": {"icon": "🌿", "name": "치유사", "cost": 2, "hp": 3, "move": 2, "atk": 0, "rmin": 1, "rmax": 2, "skill": "치료: 1~2칸 안 아군 체력 +2 (공격은 못 함)"},
 }
+# 장군: 대장 자리의 능력치를 바꾸고 부대 전체에 능력 하나
+const GENERALS := {
+	"lion": {"icon": "🦁", "name": "용맹 장군", "hp": 6, "atk": 2, "skill": "호령: 장군 바로 옆에서 치면 +1"},
+	"castle": {"icon": "🏰", "name": "성벽 장군", "hp": 8, "atk": 1, "skill": "성벽: 체력 8, 장군·방패병 옆은 피해 −2"},
+	"wind": {"icon": "🌪", "name": "질풍 장군", "hp": 5, "atk": 1, "skill": "질풍: 내 병사 모두 이동 +1"},
+	"owl": {"icon": "🦉", "name": "책사 장군", "hp": 4, "atk": 1, "skill": "책략: 부대 점수 12점 (장군 체력 4)"},
+}
+const GENERAL_ORDER := ["lion", "castle", "wind", "owl"]
+const OWL_BUDGET := 12
 const KINDS := ["sword", "spear", "shield", "archer", "horse", "mage", "healer"]
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const HEAL := 2
@@ -83,9 +98,19 @@ var winner := -1                # -2 = 무승부
 var end_reason := ""
 var events: Array = []
 var stats := [{"dealt": 0, "kills": 0, "healed": 0}, {"dealt": 0, "kills": 0, "healed": 0}]
+var generals := ["lion", "lion"]   # 편마다 장군
+var _info: Array = []             # 병사 아이디 → 장군 능력이 반영된 능력치 (setup에서 만듦)
 
 
 # ═══════════════ 준비 ═══════════════
+
+static func budget_for(general: String) -> int:
+	return OWL_BUDGET if general == "owl" else BUDGET
+
+
+static func valid_general(g: String) -> bool:
+	return GENERALS.has(g)
+
 
 static func army_cost(kinds: Array) -> int:
 	var c := 0
@@ -123,7 +148,7 @@ static func default_layout(side: int, kinds: Array) -> Array:
 
 
 # 부대 확인: 대장 1명, 점수·인원 안, 내 쪽 칸에 겹치지 않게
-static func valid_army(side: int, army: Array) -> bool:
+static func valid_army(side: int, army: Array, general := "lion") -> bool:
 	var kings := 0
 	var kinds := []
 	var seen := {}
@@ -139,7 +164,7 @@ static func valid_army(side: int, army: Array) -> bool:
 			kings += 1
 		else:
 			kinds.append(e[0])
-	return kings == 1 and kinds.size() <= MAX_UNITS and army_cost(kinds) <= BUDGET
+	return kings == 1 and kinds.size() <= MAX_UNITS and army_cost(kinds) <= budget_for(general)
 
 
 # 지도 이름 → 지형 배열 (무작위는 씨앗으로 만듦)
@@ -175,15 +200,22 @@ static func build_terrain(name: String, seed_value: int) -> PackedByteArray:
 	return t
 
 
-func setup(seed_value: int, armies: Array, first: int, map := "무작위") -> void:
+func setup(seed_value: int, armies: Array, first: int, map := "무작위", gens := ["lion", "lion"]) -> void:
 	map_name = map if MAP_ORDER.has(map) else "무작위"
 	terrain = build_terrain(map_name, seed_value)
-	units = []
+	generals = []
 	for side in range(2):
-		var army: Array = armies[side] if side < armies.size() and valid_army(side, armies[side]) else default_layout(side, PRESETS["균형"])
+		var g: String = String(gens[side]) if side < gens.size() else "lion"
+		generals.append(g if valid_general(g) else "lion")
+	units = []
+	_info = []
+	for side in range(2):
+		var army: Array = armies[side] if side < armies.size() and valid_army(side, armies[side], generals[side]) else default_layout(side, PRESETS["균형"])
 		for e in army:
 			var c: Vector2i = e[1] if e[1] is Vector2i else Vector2i(int(e[1].x), int(e[1].y))
-			units.append({"id": units.size(), "side": side, "kind": e[0], "cell": c, "hp": int(UNITS[e[0]]["hp"]), "acted": false, "moved": 0})
+			var inf := make_info(e[0], generals[side])
+			_info.append(inf)
+			units.append({"id": units.size(), "side": side, "kind": e[0], "cell": c, "hp": int(inf["hp"]), "acted": false, "moved": 0})
 	turn = first
 	actions_left = 2
 	turn_no = 0
@@ -221,8 +253,25 @@ func unit_at(c: Vector2i) -> int:
 	return -1
 
 
+# 병사 능력치 (장군 능력 반영): 대장 자리는 장군의 아이콘·이름·체력·공격, 질풍이면 이동 +1
+static func make_info(kind: String, general: String) -> Dictionary:
+	var inf: Dictionary = UNITS[kind].duplicate()
+	if kind == "king":
+		var g: Dictionary = GENERALS[general]
+		for key in ["icon", "name", "hp", "atk"]:
+			inf[key] = g[key]
+		inf["skill"] = "쓰러지면 패배 · " + String(g["skill"])
+	if general == "wind":
+		inf["move"] = int(inf["move"]) + 1
+	return inf
+
+
 func info(uid: int) -> Dictionary:
-	return UNITS[units[uid]["kind"]]
+	return _info[uid]
+
+
+func max_hp(uid: int) -> int:
+	return int(_info[uid]["hp"])
 
 
 func alive(uid: int) -> bool:
@@ -256,7 +305,7 @@ func path_to(uid: int, to: Vector2i) -> Array:
 
 func _reach_full(uid: int) -> Array:
 	var u: Dictionary = units[uid]
-	var mv: int = UNITS[u["kind"]]["move"]
+	var mv: int = _info[uid]["move"]
 	var dist_map := {u["cell"]: 0}
 	var parent := {}
 	var queue := [u["cell"]]
@@ -278,8 +327,7 @@ func _reach_full(uid: int) -> Array:
 
 # 이 칸의 최대 사거리 (궁수·마법사·치유사는 언덕에서 +1)
 func range_max(uid: int, from: Vector2i) -> int:
-	var inf: Dictionary = UNITS[units[uid]["kind"]]
-	var r: int = inf["rmax"]
+	var r: int = _info[uid]["rmax"]
 	if r >= 2 and terrain_at(from) == HILL:
 		r += 1
 	return r
@@ -288,7 +336,7 @@ func range_max(uid: int, from: Vector2i) -> int:
 # 이 칸에 서 있다면 행동할 수 있는 대상들 (치유사는 다친 아군, 나머지는 적)
 func targets_from(uid: int, from: Vector2i) -> Array:
 	var u: Dictionary = units[uid]
-	var inf: Dictionary = UNITS[u["kind"]]
+	var inf: Dictionary = _info[uid]
 	var healer: bool = u["kind"] == "healer"
 	var rmax := range_max(uid, from)
 	var out := []
@@ -296,7 +344,7 @@ func targets_from(uid: int, from: Vector2i) -> Array:
 		if t["hp"] <= 0 or t["id"] == uid:
 			continue
 		if healer:
-			if t["side"] != u["side"] or int(t["hp"]) >= int(UNITS[t["kind"]]["hp"]):
+			if t["side"] != u["side"] or int(t["hp"]) >= max_hp(t["id"]):
 				continue
 		elif t["side"] == u["side"]:
 			continue
@@ -316,10 +364,10 @@ func can_act(side: int, uid: int) -> bool:
 # 공격 예상: {hits: [[대상, 피해]...], counter: 돌려받는 피해, bonus: ["협공 +1", ...]}
 func forecast(uid: int, from: Vector2i, moved: int, target: int) -> Dictionary:
 	var u: Dictionary = units[uid]
-	var inf: Dictionary = UNITS[u["kind"]]
+	var inf: Dictionary = _info[uid]
 	var t: Dictionary = units[target]
 	if u["kind"] == "healer":
-		var amount: int = mini(HEAL, int(UNITS[t["kind"]]["hp"]) - int(t["hp"]))
+		var amount: int = mini(HEAL, max_hp(target) - int(t["hp"]))
 		return {"hits": [[target, -amount]], "counter": 0, "bonus": [], "heal": true}
 	var atk: int = inf["atk"]
 	var bonus := []
@@ -335,6 +383,9 @@ func forecast(uid: int, from: Vector2i, moved: int, target: int) -> Dictionary:
 	if _flanked(uid, target):
 		atk += 1
 		bonus.append("협공 +1")
+	if _rallied(uid, from):
+		atk += 1
+		bonus.append("호령 +1")
 	var hits := [[target, _reduced(target, atk)]]
 	if u["kind"] == "mage":
 		var tc: Vector2i = t["cell"]
@@ -345,7 +396,7 @@ func forecast(uid: int, from: Vector2i, moved: int, target: int) -> Dictionary:
 	if terrain_at(t["cell"]) == FOREST:
 		bonus.append("숲 −1")
 	if _shielded(target):
-		bonus.append("방패 −1")
+		bonus.append("방패 −%d" % _shield_amount(target))
 	var counter := 0
 	if int(t["hp"]) > int(hits[0][1]) and counters(uid, target):
 		counter = counter_damage(uid, target)
@@ -368,12 +419,29 @@ func _flanked(uid: int, target: int) -> bool:
 	return false
 
 
+# 🦁 용맹 장군: 장군 바로 옆 칸에서 치면 +1 (장군 자신은 아님)
+func _rallied(uid: int, from: Vector2i) -> bool:
+	var side: int = units[uid]["side"]
+	if generals[side] != "lion" or units[uid]["kind"] == "king":
+		return false
+	var k := king_of(side)
+	return k != -1 and alive(k) and dist(units[k]["cell"], from) == 1
+
+
+# 방패가 줄여 주는 양 (🏰 성벽 장군이면 2)
+func _shield_amount(h: int) -> int:
+	return 2 if generals[units[h]["side"]] == "castle" else 1
+
+
 func _shielded(h: int) -> bool:
 	var t: Dictionary = units[h]
 	for d in DIRS:
 		var a := unit_at(t["cell"] + d)
-		if a != -1 and a != h and units[a]["side"] == t["side"] and units[a]["kind"] == "shield":
-			return true
+		if a != -1 and a != h and units[a]["side"] == t["side"]:
+			if units[a]["kind"] == "shield":
+				return true
+			if units[a]["kind"] == "king" and generals[t["side"]] == "castle":
+				return true   # 🏰 성벽 장군도 옆 아군을 지킴
 	return false
 
 
@@ -382,14 +450,14 @@ func _reduced(h: int, dmg: int) -> int:
 	if terrain_at(units[h]["cell"]) == FOREST:
 		dmg -= 1
 	if _shielded(h):
-		dmg -= 1
+		dmg -= _shield_amount(h)
 	return maxi(1, dmg)
 
 
 # 근접 공격을 받고 살아남으면 돌려줌 (대상도 근접으로 칠 수 있을 때)
 func counters(uid: int, target: int) -> bool:
-	var a: Dictionary = UNITS[units[uid]["kind"]]
-	var t: Dictionary = UNITS[units[target]["kind"]]
+	var a: Dictionary = _info[uid]
+	var t: Dictionary = _info[target]
 	return int(a["rmax"]) == 1 and int(a["atk"]) > 0 and int(t["rmin"]) <= 1 and int(t["atk"]) > 0
 
 
@@ -459,7 +527,7 @@ func end_turn(side: int) -> bool:
 		return false
 	for u in units:
 		if u["side"] == side and int(u["hp"]) > 0 and terrain_at(u["cell"]) == SPRING:
-			var maxhp: int = UNITS[u["kind"]]["hp"]
+			var maxhp: int = max_hp(u["id"])
 			if int(u["hp"]) < maxhp:
 				u["hp"] = int(u["hp"]) + 1
 				events.append({"t": "heal", "uid": u["id"], "target": u["id"], "amount": 1, "spring": true})
@@ -524,6 +592,8 @@ func clone() -> TacticsRules:
 	var c := TacticsRules.new()
 	c.terrain = terrain
 	c.map_name = map_name
+	c.generals = generals
+	c._info = _info
 	for u in units:
 		c.units.append(u.duplicate())
 	c.turn = turn

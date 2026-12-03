@@ -10,7 +10,7 @@ const LEVELS := [
 	{"name": "보통", "threat": 12, "slip": 2, "weight": 0.8},
 	{"name": "어려움", "threat": 40, "slip": 1, "weight": 1.0},
 ]
-const VALUE := {"king": 30.0, "sword": 6.0, "shield": 6.0, "archer": 6.5, "horse": 8.0, "mage": 8.0}
+const VALUE := {"king": 30.0, "sword": 6.0, "spear": 6.0, "shield": 6.0, "archer": 6.5, "horse": 8.0, "mage": 8.0, "healer": 6.5}
 
 var level: Dictionary = LEVELS[1]
 var rng := RandomNumberGenerator.new()
@@ -101,8 +101,8 @@ func _threat(r: TacticsRules, side: int) -> float:
 	var foe := 1 - side
 	var best := []
 	for u in r.units:
-		if u["side"] != foe or u["hp"] <= 0:
-			continue
+		if u["side"] != foe or u["hp"] <= 0 or int(TacticsRules.UNITS[u["kind"]]["atk"]) <= 0:
+			continue   # 치유사는 공격을 못 하니 위협 아님
 		var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
 		var top := 0.0
 		var reach := _reach_as_if(r, u)

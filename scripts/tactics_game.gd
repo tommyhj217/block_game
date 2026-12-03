@@ -1,19 +1,25 @@
-# 🛡️ 전술 대전 화면: 부대 짜기 → 배치 → 전투 → 끝. 1:1 (혼자 하기는 AI).
+# 🛡️ 전술 대전 화면 (고급판): 부대 짜기 → 지도·배치 → 전투 → 끝. 1:1 (혼자 하기는 AI).
 #
 # 전투 조작
-#   내 병사 톡 → 갈 수 있는 칸(파랑)·칠 수 있는 적(빨강, 예상 피해 숫자) → 파랑 칸 톡 = 그 자리로(아직 확정 아님, 다른 칸 톡으로 바꿀 수 있음)
-#   → 빨강 적 톡 = 공격하며 확정 / "여기서 끝" = 공격 없이 확정. 적을 톡 하면 그 적이 닿는 범위(주황).
-#   행동 2번을 다 쓰면 저절로 차례가 넘어간다. "차례 끝"으로 일찍 끝낼 수도 있다.
+#   내 병사 톡 → 파랑 칸(이동, 경로 화살표) · 빨강 조준(공격) · 초록 조준(치료)
+#   파랑 칸 톡 = 그 자리로 (확정 전이라 바꿀 수 있음)
+#   빨강/초록 대상 톡 = 아래에 "전투 예상" 창 → ⚔ 공격! (또는 같은 대상을 한 번 더 톡) 으로 확정
+#   ✓ 대기 = 공격 없이 확정. 적 톡 = 그 적의 위협 범위(주황 빗금). 행동 2번을 다 쓰면 저절로 차례 끝.
 #
 # 연결 (방장 = 심판, 편 0 / 손님 = 편 1)
-#   준비 완료: 손님 "army"{army} → 방장도 준비되면 "start"{seed, armies, first}
-#   행동: 손님 "act"{uid,x,y,target} → 방장 확인 → "act"{n, ...} 모두에게 (n = 지금까지 적용한 수, 순서 맞추기)
-#   차례 끝: 손님 "end" → 방장 → "endturn"{n}. 방장이 행동 2번을 다 쓴 차례는 저절로 "endturn"
+#   손님 "hello" → 방장 "map"{name, seed} (방장이 지도를 바꿀 때마다) → 손님 "army" → 방장 "start"{seed, map, a0, a1, first}
+#   행동: 손님 "act"{n,uid,x,y,target} → 방장 확인 → "act"{n,...} / 차례 끝: "end" → "endturn"{n}
 extends Control
 
 const STAGE_SIZE := Vector2(720, 1280)
-const BOARD_POS := Vector2(24, 104)
+const BOARD_POS := Vector2(24, 112)
+const PANEL_Y := 990.0
 const SETTINGS_PATH := "user://settings.cfg"
+const BG_TOP := Color("#1b2a24")
+const BG_BOTTOM := Color("#101722")
+const PANEL := Color("#1f2b33")
+const ACCENT := Color("#ffd166")
+const CARD_PITCH := 206.0        # 부대 짜기 병사 카드 줄 간격
 
 var practice := true
 var my_side := 0
@@ -21,33 +27,41 @@ var phase := "draft"             # "draft", "deploy", "wait", "battle", "over"
 var rules := TacticsRules.new()
 var ai: TacticsAI = null
 var ai_level := 1
-var army_kinds: Array = []       # 내가 고른 병사 이름표들
-var my_layout: Array = []        # [[이름표, 칸], ...] 배치
+var army_kinds: Array = []
+var my_layout: Array = []
+var map_name := "초원"
+var map_seed := 0
 var _opp_layout: Array = []
 var _opp_ready := false
-var _applied := 0                # 적용한 행동·차례끝 수 (연결 순서)
+var _applied := 0
 var _ai_wait := 0.0
 var _auto_end_at := -1.0
 var _clock := 0.0
-var _sel := -1                   # 고른 내 병사
-var _sel_to := Vector2i(-1, -1)  # 옮길 자리 (확정 전)
-var _deploy_pick := -1           # 배치 중 고른 칸 번호
+var _sel := -1
+var _sel_to := Vector2i(-1, -1)
+var _forecast_target := -1
+var _deploy_pick := -1
+var _drag_idx := -1
+var _drag_moved := false
 var _waiting_reply := false
+var _info_uid := -1               # 아래 카드에 보여 줄 병사
 
 var stage: Control
 var view: TacticsView
-var top_label: Label
-var flag_label: Label
-var info_label: Label
-var hint_label: Label
-var actions_label: Label
-var skip_button: Button
-var end_button: Button
-var banner: Label
+var hud: Control
+var card: Control
+var ribbon: Control
 var fx: Fx
+var wait_button: Button
+var end_button: Button
+var attack_button: Button
+var cancel_button: Button
+var map_row: Control
 var _overlay: Control = null
+var _ribbon_text := ""
+var _ribbon_t := 9.0
 var _draft_counts := {}
-var _draft_budget: Label
+var _draft_budget: Control
 var _draft_next: Button
 var _draft_count_labels := {}
 
@@ -58,13 +72,23 @@ func _ready() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SETTINGS_PATH)
 	ai_level = int(cfg.get_value("tactics", "level", 1))
+	map_name = String(cfg.get_value("tactics", "map", "초원"))
+	if not TacticsRules.MAP_ORDER.has(map_name):
+		map_name = "초원"
 	army_kinds = cfg.get_value("tactics", "army", TacticsRules.PRESETS["균형"].duplicate())
+	for k in army_kinds:
+		if not TacticsRules.UNITS.has(k):
+			army_kinds = TacticsRules.PRESETS["균형"].duplicate()
+			break
 	if TacticsRules.army_cost(army_kinds) > TacticsRules.BUDGET or army_kinds.size() > TacticsRules.MAX_UNITS:
 		army_kinds = TacticsRules.PRESETS["균형"].duplicate()
+	map_seed = randi()
 	_build_ui()
 	Net.game_msg.connect(_on_msg)
 	Net.player_left.connect(func(_id): _opponent_gone())
 	_open_draft()
+	if not practice and not Net.is_host:
+		Net.send_game("hello", {})
 
 
 func _save() -> void:
@@ -72,68 +96,160 @@ func _save() -> void:
 	cfg.load(SETTINGS_PATH)
 	cfg.set_value("tactics", "level", ai_level)
 	cfg.set_value("tactics", "army", army_kinds)
+	cfg.set_value("tactics", "map", map_name)
 	cfg.save(SETTINGS_PATH)
 
 
-# ═══════════════ 화면 ═══════════════
+# ═══════════════ 꾸미기 도우미 ═══════════════
+
+# 입체감 있는 단추: 둥근 모서리 + 아래쪽 짙은 테두리(눌리는 두께) + 그림자
+func _btn(parent: Control, text: String, rect: Rect2, color: Color, cb: Callable, fs := 30) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.position = rect.position
+	b.size = rect.size
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", fs)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_color_override("font_hover_color", Color.WHITE)
+	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.4))
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = color
+		s.set_corner_radius_all(18)
+		s.border_color = color.darkened(0.45)
+		s.border_width_bottom = 7
+		s.shadow_color = Color(0, 0, 0, 0.35)
+		s.shadow_size = 6
+		s.shadow_offset = Vector2(0, 3)
+		if state == "hover":
+			s.bg_color = color.lightened(0.06)
+		elif state == "pressed":
+			s.bg_color = color.darkened(0.08)
+			s.border_width_bottom = 2
+			s.content_margin_top = 5
+		elif state == "disabled":
+			s.bg_color = color.darkened(0.55)
+			s.border_color = color.darkened(0.7)
+		b.add_theme_stylebox_override(state, s)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _lbl(parent: Control, text: String, fs: int, rect: Rect2, align := HORIZONTAL_ALIGNMENT_CENTER, color := Color.WHITE) -> Label:
+	var l := GameUI.label(parent, text, fs, rect, align)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+func _panel_box(c: Control, r: Rect2, color := PANEL, radius := 18, border := Color(1, 1, 1, 0.08)) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(radius)
+	sb.border_color = border
+	sb.set_border_width_all(2)
+	sb.shadow_color = Color(0, 0, 0, 0.3)
+	sb.shadow_size = 8
+	c.draw_style_box(sb, r)
+
+
+func _text_on(c: Control, text: String, pos: Vector2, fs: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT, width := 600.0) -> void:
+	c.draw_string(c.get_theme_default_font(), pos, text, align, width, fs, color)
+
+
+# 메달(병사 얼굴) 그리기 — 카드·부대 짜기에서 함께 씀
+func _medal(c: Control, p: Vector2, r: float, kind: String, side_col: Color) -> void:
+	c.draw_circle(p + Vector2(0, 4), r, Color(0, 0, 0, 0.35))
+	c.draw_circle(p, r, side_col.darkened(0.25))
+	c.draw_circle(p, r - 3, side_col)
+	c.draw_circle(p, r * 0.76, TacticsView.INK)
+	if kind == "king":
+		c.draw_arc(p, r + 1, 0, TAU, 40, TacticsView.GOLD, 4.0)
+	var fs := int(r * 0.95)
+	c.draw_string(c.get_theme_default_font(), p + Vector2(-fs, fs * 0.36), TacticsRules.UNITS[kind]["icon"], HORIZONTAL_ALIGNMENT_CENTER, fs * 2, fs)
+
+
+func _pips_text() -> String:
+	return "남은 행동 " + "●".repeat(rules.actions_left) + "○".repeat(maxi(0, 2 - rules.actions_left))
+
+
+# ═══════════════ 화면 만들기 ═══════════════
 
 func _build_ui() -> void:
 	var th := Theme.new()
-	th.default_font_size = 30
+	th.default_font_size = 28
 	theme = th
-	var bg := ColorRect.new()
-	bg.color = Color("#1e2a22")
+	var bg := Control.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
+	bg.draw.connect(func():
+		var s := bg.size
+		bg.draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(s.x, 0), s, Vector2(0, s.y)]),
+				PackedColorArray([BG_TOP, BG_TOP, BG_BOTTOM, BG_BOTTOM])))
 	stage = Control.new()
 	stage.size = STAGE_SIZE
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(stage)
 	_center_stage()
 	get_viewport().size_changed.connect(_center_stage)
-	GameUI.button(stage, "🏳", Rect2(8, 8, 64, 88), Color("#34453a"), _on_quit_pressed, 28)
-	top_label = GameUI.label(stage, "", 30, Rect2(80, 4, 420, 56), HORIZONTAL_ALIGNMENT_LEFT)
-	flag_label = GameUI.label(stage, "", 24, Rect2(80, 56, 632, 44), HORIZONTAL_ALIGNMENT_LEFT)
+	hud = Control.new()
+	hud.size = Vector2(720, 104)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(hud)
+	hud.draw.connect(_draw_hud)
+	_btn(stage, "🏳", Rect2(8, 8, 56, 44), Color("#3b4652"), _on_quit_pressed, 22)
+	_btn(stage, "❔", Rect2(8, 58, 56, 44), Color("#3b4652"), _open_help, 22)
 	view = TacticsView.new()
 	view.position = BOARD_POS
 	view.size = Vector2(TacticsRules.COLS, TacticsRules.ROWS) * TacticsView.CELL
 	view.my_side = my_side
 	stage.add_child(view)
-	# 아래: 고른 병사 설명 + 남은 행동 + 단추
-	var panel := ColorRect.new()
-	panel.color = Color("#25352b")
-	panel.position = Vector2(0, 978)
-	panel.size = Vector2(720, 302)
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stage.add_child(panel)
-	info_label = GameUI.label(stage, "", 26, Rect2(16, 984, 430, 170), HORIZONTAL_ALIGNMENT_LEFT)
-	actions_label = GameUI.label(stage, "", 28, Rect2(456, 984, 248, 50))
-	skip_button = GameUI.button(stage, "여기서 끝", Rect2(456, 1040, 248, 96), Color("#4a5a7a"), _on_skip_pressed, 28)
-	end_button = GameUI.button(stage, "차례 끝 ▶", Rect2(456, 1146, 248, 110), Color("#3d6a4f"), _on_end_pressed, 32)
-	hint_label = GameUI.label(stage, "", 22, Rect2(16, 1160, 430, 100), HORIZONTAL_ALIGNMENT_LEFT)
-	hint_label.modulate = Color(1, 1, 1, 0.7)
-	banner = GameUI.label(stage, "", 56, Rect2(0, 860, 720, 110))
-	banner.add_theme_color_override("font_outline_color", Color.BLACK)
-	banner.add_theme_constant_override("outline_size", 16)
+	# 아래 카드 (병사 정보 / 전투 예상)
+	card = Control.new()
+	card.position = Vector2(0, PANEL_Y)
+	card.size = Vector2(720, 1280 - PANEL_Y)
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(card)
+	card.draw.connect(_draw_card)
+	wait_button = _btn(stage, "✓ 대기", Rect2(476, PANEL_Y + 70, 232, 88), Color("#4a5f8a"), _on_wait_pressed, 30)
+	end_button = _btn(stage, "차례 끝 ⏭", Rect2(476, PANEL_Y + 170, 232, 100), Color("#2f8a5a"), _on_end_pressed, 32)
+	attack_button = _btn(stage, "⚔ 공격!", Rect2(476, PANEL_Y + 20, 232, 150), Color("#c0392b"), _on_attack_pressed, 38)
+	cancel_button = _btn(stage, "취소", Rect2(476, PANEL_Y + 186, 232, 84), Color("#4b525c"), _cancel_forecast, 28)
+	# 배치 화면의 지도 고르기 줄
+	map_row = Control.new()
+	map_row.position = Vector2(0, PANEL_Y)
+	map_row.visible = false
+	stage.add_child(map_row)
+	ribbon = Control.new()
+	ribbon.size = STAGE_SIZE
+	ribbon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(ribbon)
+	ribbon.draw.connect(_draw_ribbon)
 	fx = Fx.new()
 	fx.size = STAGE_SIZE
+	fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(fx)
+	_set_buttons()
 
 
 func _center_stage() -> void:
 	stage.position = ((get_viewport_rect().size - STAGE_SIZE) / 2.0).floor()
 
 
-func _overlay_panel() -> Control:
+func _overlay_panel(alpha := 0.97) -> Control:
 	if _overlay != null:
 		_overlay.queue_free()
-	_overlay = ColorRect.new()
-	(_overlay as ColorRect).color = Color(0.1, 0.14, 0.12, 0.97)
-	_overlay.size = STAGE_SIZE
-	stage.add_child(_overlay)
+	var o := Control.new()
+	o.size = STAGE_SIZE
+	stage.add_child(o)
+	o.draw.connect(func():
+		o.draw_rect(Rect2(Vector2.ZERO, STAGE_SIZE), Color(0.06, 0.09, 0.11, alpha)))
 	stage.move_child(fx, -1)
-	return _overlay
+	_overlay = o
+	return o
 
 
 func _close_overlay() -> void:
@@ -142,57 +258,320 @@ func _close_overlay() -> void:
 		_overlay = null
 
 
+# ─── 위쪽: 두 사람 판 (이름, 남은 병사, 깃발) ───
+
+func _draw_hud() -> void:
+	var plates := [[Rect2(72, 6, 296, 96), my_side, "나"], [Rect2(452, 6, 260, 96), 1 - my_side, _enemy_name()]]
+	var battle := phase == "battle" or phase == "over"
+	for pl in plates:
+		var r: Rect2 = pl[0]
+		var side: int = pl[1]
+		var col: Color = TacticsView.MINE if side == my_side else TacticsView.ENEMY
+		var active: bool = battle and rules.turn == side and rules.winner == -1
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = col.darkened(0.55)
+		sb.set_corner_radius_all(16)
+		sb.border_color = ACCENT if active else col.darkened(0.2)
+		sb.set_border_width_all(4 if active else 2)
+		if active:
+			sb.shadow_color = Color(ACCENT.r, ACCENT.g, ACCENT.b, 0.35 + 0.2 * sin(_clock * 4.0))
+			sb.shadow_size = 10
+		hud.draw_style_box(sb, r)
+		_text_on(hud, ("▶ " if active else "") + String(pl[2]), r.position + Vector2(14, 32), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 100)
+		# 남은 병사 (쓰러진 병사는 흐리게, 상대 부대는 전투 전에 숨김)
+		var x := r.position.x + 12
+		if battle or side == my_side:
+			for u in rules.units:
+				if u["side"] != side:
+					continue
+				var alive: bool = int(u["hp"]) > 0
+				var icon: String = TacticsRules.UNITS[u["kind"]]["icon"]
+				hud.draw_string(hud.get_theme_default_font(), Vector2(x, r.position.y + 76), icon, HORIZONTAL_ALIGNMENT_LEFT, -1, 24,
+						Color(1, 1, 1, 1.0 if alive else 0.25))
+				if not alive:
+					hud.draw_line(Vector2(x, r.position.y + 56), Vector2(x + 26, r.position.y + 80), Color("#ff6b6b"), 3.0)
+				x += 34
+		else:
+			_text_on(hud, "❔ 부대는 비밀", Vector2(x, r.position.y + 76), 20, Color(1, 1, 1, 0.6))
+		# 깃발 진행 (작은 동그라미 4개)
+		if battle:
+			for k in range(TacticsRules.FLAG_WIN):
+				var cp := Vector2(r.end.x - 18 - (TacticsRules.FLAG_WIN - 1 - k) * 20, r.position.y + 22)
+				hud.draw_circle(cp, 7, Color(0, 0, 0, 0.5))
+				if k < int(rules.flag_count[side]):
+					hud.draw_circle(cp, 6, ACCENT)
+	# 가운데: 차례 수
+	var mid := Rect2(374, 20, 72, 68)
+	_panel_box(hud, mid, Color("#263440"), 14)
+	if battle:
+		_text_on(hud, "%d" % (rules.turn_no + 1), mid.position + Vector2(0, 34), 28, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, mid.size.x)
+		_text_on(hud, "/%d" % TacticsRules.MAX_TURNS, mid.position + Vector2(0, 58), 16, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, mid.size.x)
+	else:
+		_text_on(hud, "⚔", mid.position + Vector2(0, 46), 30, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, mid.size.x)
+
+
+func _enemy_name() -> String:
+	if practice:
+		return "🤖 " + String(TacticsAI.LEVELS[ai_level]["name"])
+	for id in Net.match_players:
+		if id != Net.my_id():
+			return String(Net.match_players[id])
+	return "상대"
+
+
+# ─── 아래 카드: 병사 정보 또는 전투 예상 ───
+
+func _draw_card() -> void:
+	var full := Rect2(8, 0, 704, 1280 - PANEL_Y - 8)
+	_panel_box(card, full, PANEL, 22)
+	if _forecast_target != -1 and _sel != -1 and phase == "battle":
+		_draw_forecast()
+		return
+	if phase == "deploy" or phase == "wait":
+		# 위쪽 지도 띠는 배치 중에는 map_row가 그림
+		if phase == "wait":
+			_text_on(card, "🗺 " + map_name, Vector2(28, 66), 28, ACCENT)
+		_text_on(card, "🧭 끌어서 놓거나, 톡 → 칸 톡" if phase == "deploy" else "⏳ 준비 완료! 기다리는 중", Vector2(28, 132), 22, Color(1, 1, 1, 0.9))
+		_text_on(card, "👑 대장은 뒤에, 방패병 옆이 안전해요", Vector2(28, 168), 20, Color(1, 1, 1, 0.65))
+		_text_on(card, "🌲숲 피해−1  ⛰언덕 공격+1  💧샘 회복", Vector2(28, 210), 20, Color("#9fe3b5"))
+		_text_on(card, "🌊강·바위는 못 지나가요 (🌉다리로)", Vector2(28, 242), 20, Color("#9fe3b5"))
+		return
+	if phase != "battle":
+		return
+	var mine := rules.turn == my_side and rules.winner == -1
+	var uid := _sel if _sel != -1 else _info_uid
+	if mine:
+		_text_on(card, _pips_text(), Vector2(476, 46), 24, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 232)
+	if uid == -1:
+		_text_on(card, "움직일 병사를 톡!" if mine else "상대가 생각하는 중…", Vector2(28, 56), 30, ACCENT if mine else Color(1, 1, 1, 0.7))
+		_text_on(card, "적을 톡 하면 그 적이 닿는 곳이 보여요", Vector2(28, 100), 21, Color(1, 1, 1, 0.75))
+		_text_on(card, "협공+1 (치는 적 옆에 내 병사가 또 있으면)", Vector2(28, 140), 20, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
+		_text_on(card, "언덕+1 · 돌격+1 · 숲−1 · 방패−1", Vector2(28, 172), 20, Color("#ffd98a"))
+		_text_on(card, "🏳 깃발에서 차례를 %d번 끝내면 승리" % TacticsRules.FLAG_WIN, Vector2(28, 210), 20, Color(1, 1, 1, 0.75))
+		return
+	var u: Dictionary = rules.unit(uid)
+	var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
+	var col := view.team_color(u["side"])
+	_medal(card, Vector2(70, 70), 46, u["kind"], col)
+	_text_on(card, String(inf["name"]), Vector2(130, 52), 30, Color.WHITE)
+	# 체력 막대
+	var bar := Rect2(130, 66, 300, 16)
+	card.draw_rect(bar, Color(0, 0, 0, 0.5))
+	var ratio := float(u["hp"]) / float(inf["hp"])
+	var hp_col: Color = Color("#3ddc84") if ratio > 0.6 else (Color("#ffd166") if ratio > 0.3 else Color("#ff5a5a"))
+	card.draw_rect(Rect2(bar.position, Vector2(bar.size.x * ratio, bar.size.y)), hp_col)
+	_text_on(card, "❤ %d / %d" % [u["hp"], inf["hp"]], Vector2(130, 108), 20, Color(1, 1, 1, 0.85))
+	# 능력치 알약들
+	var rng_text: String = str(inf["rmax"]) if inf["rmin"] == inf["rmax"] else "%d~%d" % [inf["rmin"], inf["rmax"]]
+	var atk_text: String = str(inf["atk"]) if int(inf["atk"]) > 0 else "-"
+	var chips := [["👣", str(inf["move"])], ["⚔", atk_text], ["🎯", rng_text]]
+	var cx := 28.0
+	for ch in chips:
+		var cr := Rect2(cx, 132, 132, 40)
+		_panel_box(card, cr, Color("#2c3a46"), 12)
+		_text_on(card, "%s %s" % [ch[0], ch[1]], cr.position + Vector2(0, 29), 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, cr.size.x)
+		cx += 142
+	_text_on(card, "✨ " + String(inf["skill"]), Vector2(28, 206), 19, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
+	var terr: int = rules.terrain_at(u["cell"])
+	if terr != TacticsRules.PLAIN:
+		var ti: Dictionary = TacticsRules.TERRAIN_INFO[terr]
+		_text_on(card, "📍 %s: %s" % [ti["name"], ti["desc"]], Vector2(28, 240), 18, Color("#9fe3b5"), HORIZONTAL_ALIGNMENT_LEFT, 440)
+
+
+# 전투 예상: 나 ⚔ 상대, 피해·반격·보너스·결과
+func _draw_forecast() -> void:
+	var u: Dictionary = rules.unit(_sel)
+	var t: Dictionary = rules.unit(_forecast_target)
+	var fc := _forecast()
+	_text_on(card, "전투 예상", Vector2(28, 44), 26, ACCENT)
+	_medal(card, Vector2(90, 116), 40, u["kind"], view.team_color(u["side"]))
+	_medal(card, Vector2(380, 116), 40, t["kind"], view.team_color(t["side"]))
+	var heal: bool = fc["heal"]
+	var hits: Array = fc["hits"]
+	var amount: int = absi(int(hits[0][1]))
+	var mid := ("💚 +%d" % amount) if heal else ("⚔ -%d" % amount)
+	_text_on(card, mid, Vector2(150, 130), 40, Color("#6ee7a0") if heal else Color("#ff6b6b"), HORIZONTAL_ALIGNMENT_CENTER, 170)
+	if heal:
+		var maxhp: int = int(TacticsRules.UNITS[t["kind"]]["hp"])
+		_text_on(card, "❤ %d → %d" % [t["hp"], mini(maxhp, int(t["hp"]) + amount)], Vector2(320, 186), 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
+		return
+	var after := maxi(0, int(t["hp"]) - amount)
+	_text_on(card, "❤ %d → %d" % [t["hp"], after], Vector2(320, 186), 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	if after == 0:
+		_text_on(card, "쓰러뜨림!", Vector2(320, 216), 24, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 120)
+	if int(fc["counter"]) > 0:
+		var mine_after := maxi(0, int(u["hp"]) - int(fc["counter"]))
+		_text_on(card, "↩ 반격 -%d (❤ %d→%d)" % [fc["counter"], u["hp"], mine_after], Vector2(28, 186), 21, Color("#ffb347"))
+	else:
+		_text_on(card, "반격 없음 👍", Vector2(28, 186), 21, Color("#9fe3b5"))
+	var bonus: Array = fc["bonus"].duplicate()
+	if hits.size() > 1:
+		bonus.append("번개 +%d명" % (hits.size() - 1))
+	var btext := "  ".join(PackedStringArray(bonus)) if not bonus.is_empty() else "보너스 없음"
+	_text_on(card, btext, Vector2(28, 240), 20, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
+
+
+func _forecast() -> Dictionary:
+	var u: Dictionary = rules.unit(_sel)
+	var home: Vector2i = u["cell"]
+	var moved: int = int(rules.reach(_sel).get(_sel_to, 0))
+	u["cell"] = _sel_to
+	var fc := rules.forecast(_sel, _sel_to, moved, _forecast_target)
+	u["cell"] = home
+	return fc
+
+
+# ─── 차례 띠 (가운데로 스르륵 들어왔다 나감) ───
+
+func _show_ribbon(text: String) -> void:
+	_ribbon_text = text
+	_ribbon_t = 0.0
+
+
+func _draw_ribbon() -> void:
+	if _ribbon_t > 1.3:
+		return
+	var k := _ribbon_t / 1.3
+	var slide := 0.0
+	if k < 0.2:
+		slide = (1.0 - k / 0.2) * 720.0
+	elif k > 0.8:
+		slide = -((k - 0.8) / 0.2) * 720.0
+	var y := BOARD_POS.y + 864.0 / 2.0 - 50.0
+	var col: Color = TacticsView.MINE if _ribbon_text.begins_with("내") else TacticsView.ENEMY
+	ribbon.draw_rect(Rect2(Vector2(slide, y), Vector2(720, 100)), Color(col.r, col.g, col.b, 0.88))
+	ribbon.draw_rect(Rect2(Vector2(slide, y), Vector2(720, 6)), ACCENT)
+	ribbon.draw_rect(Rect2(Vector2(slide, y + 94), Vector2(720, 6)), ACCENT)
+	var font := ribbon.get_theme_default_font()
+	ribbon.draw_string_outline(font, Vector2(slide, y + 68), _ribbon_text, HORIZONTAL_ALIGNMENT_CENTER, 720, 52, 10, Color(0, 0, 0, 0.6))
+	ribbon.draw_string(font, Vector2(slide, y + 68), _ribbon_text, HORIZONTAL_ALIGNMENT_CENTER, 720, 52, Color.WHITE)
+
+
+# 단추들 보이기/숨기기
+func _set_buttons() -> void:
+	var battle := phase == "battle" and rules.winner == -1
+	var mine := battle and rules.turn == my_side
+	var forecasting := battle and _forecast_target != -1 and _sel != -1
+	attack_button.visible = forecasting
+	cancel_button.visible = forecasting
+	if forecasting:
+		attack_button.text = "💚 치료!" if rules.unit(_sel)["kind"] == "healer" else "⚔ 공격!"
+	wait_button.visible = mine and _sel != -1 and not forecasting
+	end_button.visible = (mine and not forecasting) or phase == "deploy" or phase == "wait"
+	end_button.disabled = _waiting_reply or phase == "wait"
+	if phase == "deploy":
+		end_button.text = "⚔ 준비 완료"
+		wait_button.visible = true
+		wait_button.text = "↩ 부대 다시"
+	elif phase == "wait":
+		end_button.text = "기다리는 중…"
+		wait_button.visible = false
+	else:
+		end_button.text = "차례 끝 ⏭"
+		wait_button.text = "✓ 대기"
+	map_row.visible = phase == "deploy"
+
+
 # ═══════════════ 1) 부대 짜기 ═══════════════
 
 func _open_draft() -> void:
 	phase = "draft"
+	_set_buttons()
 	var o := _overlay_panel()
-	GameUI.label(o, "🛡️ 전술 대전 — 부대 짜기", 40, Rect2(0, 14, 720, 60))
-	GameUI.label(o, "10점으로 병사를 골라요 (👑 대장은 공짜). 상대도 몰래 짜요!", 22, Rect2(0, 72, 720, 40))
-	_draft_budget = GameUI.label(o, "", 30, Rect2(0, 112, 720, 50))
+	_lbl(o, "🛡️ 전술 대전", 46, Rect2(0, 14, 720, 64), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	_lbl(o, "10점으로 부대 짜기 · 👑 대장은 공짜 · 상대도 몰래 짜요", 21, Rect2(0, 76, 720, 34), HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
 	_draft_counts = {}
 	for k in TacticsRules.KINDS:
 		_draft_counts[k] = 0
 	for k in army_kinds:
 		_draft_counts[k] = int(_draft_counts.get(k, 0)) + 1
+	# 점수 동전 줄
+	_draft_budget = Control.new()
+	_draft_budget.position = Vector2(0, 114)
+	_draft_budget.size = Vector2(720, 56)
+	_draft_budget.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(_draft_budget)
+	_draft_budget.draw.connect(_draw_budget)
+	# 병사 카드 2열
+	_draft_count_labels = {}
 	for i in range(TacticsRules.KINDS.size()):
 		var kind: String = TacticsRules.KINDS[i]
-		var inf: Dictionary = TacticsRules.UNITS[kind]
-		var y := 170.0 + i * 148.0
-		var card := ColorRect.new()
-		card.color = Color("#2c3e33")
-		card.position = Vector2(16, y)
-		card.size = Vector2(688, 138)
-		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		o.add_child(card)
-		GameUI.label(o, inf["icon"], 56, Rect2(20, y, 90, 138))
-		GameUI.label(o, "%s  (%d점)" % [inf["name"], inf["cost"]], 30, Rect2(112, y + 6, 330, 42), HORIZONTAL_ALIGNMENT_LEFT)
-		var rng_text: String = str(inf["rmax"]) if inf["rmin"] == inf["rmax"] else "%d~%d" % [inf["rmin"], inf["rmax"]]
-		GameUI.label(o, "❤%d  👣%d  ⚔%d  🎯%s" % [inf["hp"], inf["move"], inf["atk"], rng_text], 24, Rect2(112, y + 46, 330, 36), HORIZONTAL_ALIGNMENT_LEFT)
-		var sk := GameUI.label(o, inf["skill"], 20, Rect2(112, y + 82, 380, 52), HORIZONTAL_ALIGNMENT_LEFT)
-		sk.modulate = Color(1, 0.92, 0.7)
-		GameUI.button(o, "−", Rect2(494, y + 24, 70, 90), Color("#4a5a7a"), _draft_change.bind(kind, -1), 40)
-		_draft_count_labels[kind] = GameUI.label(o, "0", 40, Rect2(564, y + 24, 60, 90))
-		GameUI.button(o, "+", Rect2(626, y + 24, 70, 90), Color("#4a5a7a"), _draft_change.bind(kind, 1), 40)
-	var px := 16.0
+		var r := Rect2(14 + (i % 2) * 350, 176 + (i / 2) * CARD_PITCH, 342, CARD_PITCH - 10)
+		var c := Control.new()
+		c.position = r.position
+		c.size = r.size
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		o.add_child(c)
+		c.draw.connect(_draw_unit_card.bind(c, kind))
+		# 특기 설명 (두 줄까지 줄바꿈)
+		var sk := _lbl(o, String(TacticsRules.UNITS[kind]["skill"]), 16, Rect2(r.position.x + 14, r.position.y + 86, 316, 46), HORIZONTAL_ALIGNMENT_LEFT, Color("#ffd98a"))
+		sk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sk.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		sk.size = Vector2(316, 46)   # 줄바꿈을 켠 뒤 폭을 다시 고정
+		var by := r.position.y + r.size.y - 60
+		_btn(o, "−", Rect2(r.position.x + 150, by, 60, 52), Color("#4a5f8a"), _draft_change.bind(kind, -1), 32)
+		_draft_count_labels[kind] = _lbl(o, "0", 34, Rect2(r.position.x + 210, by - 2, 60, 56))
+		_btn(o, "+", Rect2(r.position.x + 270, by, 60, 52), Color("#4a5f8a"), _draft_change.bind(kind, 1), 32)
+	# 바로 고르기 (마지막 칸)
+	var pr := Rect2(364, 176 + 3 * CARD_PITCH, 342, CARD_PITCH - 10)
+	var pc := Control.new()
+	pc.position = pr.position
+	pc.size = pr.size
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(pc)
+	pc.draw.connect(func():
+		_panel_box(pc, Rect2(Vector2.ZERO, pr.size), Color("#22303a"), 18)
+		_text_on(pc, "⚡ 바로 고르기", Vector2(16, 34), 22, ACCENT))
+	var pk := 0
 	for pname in TacticsRules.PRESETS:
-		GameUI.button(o, pname, Rect2(px, 918, 160, 74), Color("#3a4a3f"), _draft_preset.bind(pname), 28)
-		px += 168.0
+		_btn(o, pname, Rect2(pr.position.x + 12 + (pk % 2) * 162, pr.position.y + 54 + (pk / 2) * 64, 154, 56), Color("#3d5a48"), _draft_preset.bind(pname), 24)
+		pk += 1
+	var y := 176.0 + 4 * CARD_PITCH + 4.0
 	if practice:
 		var lv_buttons := []
 		for k in range(TacticsAI.LEVELS.size()):
-			var b := GameUI.button(o, "🤖 " + TacticsAI.LEVELS[k]["name"], Rect2(16 + k * 232, 1004, 224, 74), Color("#3a4a3f"), _pick_level.bind(k), 26)
+			var b := _btn(o, "🤖 " + String(TacticsAI.LEVELS[k]["name"]), Rect2(14 + k * 234, y, 224, 64), Color("#3b4652"), _pick_level.bind(k), 24)
 			lv_buttons.append(b)
 		GameUI.highlight(lv_buttons, ai_level)
-		for b in lv_buttons:
-			b.set_meta("group", lv_buttons)
-	_draft_next = GameUI.button(o, "배치하기 ▶", Rect2(16, 1092, 520, 120), Color("#3d6a4f"), _draft_done, 40)
-	GameUI.button(o, "나가기", Rect2(548, 1092, 156, 120), Color("#5a3d3d"), _go_lobby, 30)
+		y += 76
+	_draft_next = _btn(o, "지도·배치 ▶", Rect2(14, y, 520, 100), Color("#2f8a5a"), _draft_done, 36)
+	_btn(o, "나가기", Rect2(546, y, 160, 100), Color("#7a3b3b"), _go_lobby, 28)
 	_draft_refresh()
+
+
+func _draw_budget() -> void:
+	var list := _draft_list()
+	var cost := TacticsRules.army_cost(list)
+	var c := _draft_budget
+	var start := 150.0
+	_text_on(c, "점수", Vector2(start - 74, 36), 22, Color(1, 1, 1, 0.7))
+	for k in range(TacticsRules.BUDGET):
+		var p := Vector2(start + k * 26.0, 28)
+		var used := k < cost
+		c.draw_circle(p, 11, Color("#5a4b25") if used else ACCENT)
+		c.draw_arc(p, 11, 0, TAU, 20, Color(0, 0, 0, 0.4), 2.0)
+	_text_on(c, "남은 %d점 · 병사 %d/%d" % [TacticsRules.BUDGET - cost, list.size(), TacticsRules.MAX_UNITS],
+			Vector2(start + TacticsRules.BUDGET * 26.0 + 4, 36), 22, Color.WHITE)
+
+
+func _draw_unit_card(c: Control, kind: String) -> void:
+	var inf: Dictionary = TacticsRules.UNITS[kind]
+	var n: int = int(_draft_counts.get(kind, 0))
+	var sz := c.size
+	_panel_box(c, Rect2(Vector2.ZERO, sz), Color("#26343e") if n == 0 else Color("#2b4237"), 18, ACCENT if n > 0 else Color(1, 1, 1, 0.08))
+	_medal(c, Vector2(46, 52), 34, kind, TacticsView.MINE)
+	_text_on(c, String(inf["name"]), Vector2(92, 38), 26, Color.WHITE)
+	# 점수 동전
+	c.draw_circle(Vector2(sz.x - 30, 30), 18, ACCENT)
+	_text_on(c, str(inf["cost"]), Vector2(sz.x - 48, 39), 22, Color("#3a2a00"), HORIZONTAL_ALIGNMENT_CENTER, 36)
+	var rng_text: String = str(inf["rmax"]) if inf["rmin"] == inf["rmax"] else "%d~%d" % [inf["rmin"], inf["rmax"]]
+	var atk_text: String = str(inf["atk"]) if int(inf["atk"]) > 0 else "-"
+	_text_on(c, "❤%d 👣%d ⚔%s 🎯%s" % [inf["hp"], inf["move"], atk_text, rng_text], Vector2(92, 72), 19, Color(1, 1, 1, 0.85))
 
 
 func _pick_level(k: int) -> void:
 	ai_level = k
+	army_kinds = _draft_list()
 	_save()
 	Sfx.play("move")
 	_open_draft()
@@ -230,12 +609,13 @@ func _draft_preset(pname: String) -> void:
 
 
 func _draft_refresh() -> void:
-	var list := _draft_list()
-	var cost := TacticsRules.army_cost(list)
-	_draft_budget.text = "남은 점수 %d / %d   ·   병사 %d / %d" % [TacticsRules.BUDGET - cost, TacticsRules.BUDGET, list.size(), TacticsRules.MAX_UNITS]
 	for k in _draft_count_labels:
 		(_draft_count_labels[k] as Label).text = str(_draft_counts[k])
-	_draft_next.disabled = list.is_empty()
+	_draft_next.disabled = _draft_list().is_empty()
+	if _overlay != null:
+		for ch in _overlay.get_children():
+			if ch is Control and not (ch is Button) and not (ch is Label):
+				(ch as Control).queue_redraw()
 
 
 func _draft_done() -> void:
@@ -246,87 +626,113 @@ func _draft_done() -> void:
 	_open_deploy()
 
 
-# ═══════════════ 2) 배치 ═══════════════
+# ═══════════════ 2) 지도와 배치 ═══════════════
 
 func _open_deploy() -> void:
 	phase = "deploy"
-	# 판 모양을 미리 보여 주려고 임시 규칙 (지형은 경기 시작 때 정해짐 → 배치 땐 빈 들판)
-	rules = TacticsRules.new()
-	rules.setup(0, [my_layout if my_side == 0 else TacticsRules.default_layout(0, ["sword"]),
-			my_layout if my_side == 1 else TacticsRules.default_layout(1, ["sword"])], 0)
-	rules.terrain.fill(TacticsRules.PLAIN)
-	view.rules = rules
+	_build_deploy_rules()
 	view.reset()
 	view.hide_enemy = true
 	view.zone_cells = TacticsRules.zone(my_side)
 	_deploy_pick = -1
-	top_label.text = "🧭 배치하기"
-	flag_label.text = "내 쪽 두 줄에 병사를 놓아요"
-	info_label.text = "병사를 톡 → 칸을 톡 하면 옮겨요\n(병사끼리 톡 톡 하면 자리 바꿈)\n👑 대장은 뒤에 숨기는 게 좋아요"
-	actions_label.text = ""
-	skip_button.text = "부대 다시"
-	skip_button.visible = true
-	end_button.text = "⚔️ 준비 완료"
-	end_button.visible = true
-	end_button.disabled = false
-	hint_label.text = ""
+	_build_map_row()
+	_set_buttons()
 
 
-func _deploy_tap(c: Vector2i) -> void:
-	var idx := -1
+# 배치 화면용 판: 고른 지도 + 내 병사 (상대는 숨김)
+func _build_deploy_rules() -> void:
+	rules = TacticsRules.new()
+	var other := TacticsRules.default_layout(1 - my_side, [])
+	var armies := [my_layout, other] if my_side == 0 else [other, my_layout]
+	rules.setup(map_seed, armies, 0, map_name)
+	view.rules = rules
+	hud.queue_redraw()
+
+
+# 지도 고르기 (혼자 하기·방장만, 손님은 보기만)
+func _build_map_row() -> void:
+	for ch in map_row.get_children():
+		ch.queue_free()
+	var can_pick := practice or Net.is_host
+	var r := Rect2(16, 10, 452, 92)
+	var bar := Control.new()
+	bar.position = r.position
+	bar.size = r.size
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_row.add_child(bar)
+	bar.draw.connect(func():
+		_panel_box(bar, Rect2(Vector2.ZERO, r.size), Color(0.08, 0.1, 0.13, 0.92), 16, ACCENT)
+		_text_on(bar, "🗺 " + map_name, Vector2(0, 42), 28, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		_text_on(bar, "지도 바꾸기" if can_pick else "지도는 방장이 골라요", Vector2(0, 74), 17, Color(1, 1, 1, 0.6), HORIZONTAL_ALIGNMENT_CENTER, r.size.x))
+	if can_pick:
+		_btn(map_row, "◀", Rect2(22, 16, 80, 80), Color("#3b4652"), _change_map.bind(-1), 32)
+		_btn(map_row, "▶", Rect2(382, 16, 80, 80), Color("#3b4652"), _change_map.bind(1), 32)
+
+
+func _change_map(d: int) -> void:
+	var i := TacticsRules.MAP_ORDER.find(map_name)
+	map_name = TacticsRules.MAP_ORDER[(i + d + TacticsRules.MAP_ORDER.size()) % TacticsRules.MAP_ORDER.size()]
+	map_seed = randi()
+	_save()
+	Sfx.play("move", 1.2)
+	_build_deploy_rules()
+	_build_map_row()
+	if not practice and Net.is_host:
+		Net.send_game("map", {"name": map_name, "seed": map_seed})
+
+
+func _deploy_cell_index(c: Vector2i) -> int:
 	for i in range(my_layout.size()):
 		if my_layout[i][1] == c:
-			idx = i
-	if _deploy_pick == -1:
-		if idx != -1:
-			_deploy_pick = idx
-			Sfx.play("move", 1.2)
-	elif TacticsRules.zone(my_side).has(c):
-		var from: Vector2i = my_layout[_deploy_pick][1]
-		if idx != -1:
-			my_layout[idx][1] = from   # 자리 바꿈
-		my_layout[_deploy_pick][1] = c
-		_deploy_pick = -1
-		Sfx.play("drop", 1.2, -6.0)
-		# 화면의 임시 병사도 옮김
-		_sync_deploy_units()
-	else:
-		_deploy_pick = -1
-	view.selected = _deploy_unit_id(_deploy_pick)
-
-
-func _deploy_unit_id(idx: int) -> int:
-	if idx == -1:
-		return -1
-	for u in rules.units:
-		if u["side"] == my_side and u["cell"] == my_layout[idx][1]:
-			return u["id"]
+			return i
 	return -1
 
 
-func _sync_deploy_units() -> void:
-	var mine := rules.units.filter(func(u): return u["side"] == my_side)
-	for i in range(mini(mine.size(), my_layout.size())):
-		mine[i]["cell"] = my_layout[i][1]
+# 배치판의 내 병사 아이디 (my_layout 순서와 같음)
+func _deploy_uid(idx: int) -> int:
+	if idx == -1:
+		return -1
+	var k := 0
+	for u in rules.units:
+		if u["side"] == my_side:
+			if k == idx:
+				return int(u["id"])
+			k += 1
+	return -1
+
+
+func _deploy_place(idx: int, c: Vector2i) -> void:
+	if idx == -1 or not TacticsRules.zone(my_side).has(c):
+		return
+	var from: Vector2i = my_layout[idx][1]
+	var other := _deploy_cell_index(c)
+	if other != -1:
+		my_layout[other][1] = from   # 자리 바꿈
+		var ou := _deploy_uid(other)
+		if ou != -1:
+			rules.unit(ou)["cell"] = from
+	my_layout[idx][1] = c
+	var mu := _deploy_uid(idx)
+	if mu != -1:
+		rules.unit(mu)["cell"] = c
+	Sfx.play("drop", 1.2, -6.0)
 
 
 func _deploy_ready() -> void:
 	phase = "wait"
 	view.zone_cells = []
-	end_button.disabled = true
-	end_button.text = "상대를 기다려요"
-	skip_button.visible = false
+	view.selected = -1
+	_set_buttons()
 	Sfx.play("level")
-	var packed := _pack(my_layout)
 	if practice:
 		ai = TacticsAI.new()
 		ai.setup(ai_level, randi())
 		var ai_layout := TacticsRules.default_layout(1, ai.pick_army())
-		_begin(randi(), [my_layout, ai_layout], randi_range(0, 1))
+		_begin(map_seed, map_name, [my_layout, ai_layout], randi_range(0, 1))
 	elif Net.is_host:
 		_try_host_start()
 	else:
-		Net.send_game("army", {"army": packed})
+		Net.send_game("army", {"army": _pack(my_layout)})
 
 
 func _pack(layout: Array) -> Array:
@@ -346,19 +752,19 @@ func _unpack(packed: Array) -> Array:
 func _try_host_start() -> void:
 	if not Net.is_host or phase != "wait" or not _opp_ready:
 		return
-	var seed_value := randi()
 	var first := randi_range(0, 1)
 	var armies := [my_layout, _opp_layout]
-	Net.send_game("start", {"seed": seed_value, "a0": _pack(armies[0]), "a1": _pack(armies[1]), "first": first})
-	_begin(seed_value, armies, first)
+	Net.send_game("start", {"seed": map_seed, "map": map_name, "a0": _pack(armies[0]), "a1": _pack(armies[1]), "first": first})
+	_begin(map_seed, map_name, armies, first)
 
 
 # ═══════════════ 3) 전투 ═══════════════
 
-func _begin(seed_value: int, armies: Array, first: int) -> void:
+func _begin(seed_value: int, mname: String, armies: Array, first: int) -> void:
 	_close_overlay()
+	map_name = mname
 	rules = TacticsRules.new()
-	rules.setup(seed_value, armies, first)
+	rules.setup(seed_value, armies, first, mname)
 	view.rules = rules
 	view.reset()
 	view.hide_enemy = false
@@ -366,10 +772,9 @@ func _begin(seed_value: int, armies: Array, first: int) -> void:
 	phase = "battle"
 	_applied = 0
 	_sel = -1
+	_forecast_target = -1
+	_info_uid = -1
 	_auto_end_at = -1.0
-	skip_button.text = "여기서 끝"
-	end_button.text = "차례 끝 ▶"
-	_show_banner("⚔️ 전투 시작!", 0.9)
 	Sfx.play("level")
 	_consume()
 	_refresh()
@@ -381,26 +786,27 @@ func _authority() -> bool:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	_ribbon_t += delta
+	hud.queue_redraw()
+	card.queue_redraw()
+	ribbon.queue_redraw()
 	if phase != "battle" or rules.winner != -1:
 		return
-	# 혼자 하기: AI 차례
 	if practice and rules.turn != my_side:
 		_ai_wait -= delta
 		if _ai_wait <= 0.0:
-			_ai_wait = 0.7
+			_ai_wait = 0.85
 			var pick := ai.choose(rules, rules.turn)
 			if pick.is_empty() or rules.actions_left <= 0:
 				_do_end(rules.turn)
 			else:
 				_do_act(rules.turn, int(pick["uid"]), pick["to"], int(pick["target"]))
-	# 행동을 다 쓰면 잠깐 뒤 저절로 차례 끝 (심판만)
 	if _authority() and _auto_end_at > 0.0 and _clock >= _auto_end_at:
 		_auto_end_at = -1.0
 		if rules.actions_left <= 0 and rules.winner == -1:
 			_do_end(rules.turn)
 
 
-# 심판만: 행동 적용 + 모두에게 알림
 func _do_act(side: int, uid: int, to: Vector2i, target: int) -> void:
 	if not rules.act(side, uid, to, target):
 		return
@@ -409,7 +815,7 @@ func _do_act(side: int, uid: int, to: Vector2i, target: int) -> void:
 		Net.send_game("act", {"n": _applied - 1, "uid": uid, "x": to.x, "y": to.y, "target": target})
 	_consume()
 	if rules.actions_left <= 0 and rules.winner == -1:
-		_auto_end_at = _clock + 0.7
+		_auto_end_at = _clock + 0.9
 	_refresh()
 
 
@@ -435,6 +841,8 @@ func _consume() -> void:
 				Sfx.play("hit", 1.1, -4.0)
 				if int(e["counter"]) > 0:
 					Sfx.play("block", 0.9, -6.0)
+			"heal":
+				Sfx.play("item_get", 1.2, -6.0)
 			"dead":
 				var u: Dictionary = rules.unit(e["uid"])
 				Sfx.play("clear3" if u["side"] != my_side else "lose", 1.0, -2.0)
@@ -443,79 +851,95 @@ func _consume() -> void:
 				Sfx.play("level", 1.0 + e["count"] * 0.1, -4.0)
 			"turn":
 				_sel = -1
+				_forecast_target = -1
+				_info_uid = -1
 				view.clear_marks()
-				_ai_wait = 0.9
-				if e["side"] == my_side:
-					_show_banner("내 차례!", 0.45)
+				_ai_wait = 1.1
+				_show_ribbon("내 차례" if e["side"] == my_side else "%s 차례" % _enemy_name())
 			"end":
-				get_tree().create_timer(1.2).timeout.connect(_show_result)
+				get_tree().create_timer(1.3).timeout.connect(_show_result)
 
 
 func _refresh() -> void:
-	if phase != "battle":
-		return
-	var mine := rules.turn == my_side and rules.winner == -1
-	var enemy_name: String = ("🤖 " + TacticsAI.LEVELS[ai_level]["name"]) if practice else _opp_name()
-	top_label.text = ("🔵 내 차례" if mine else "🔴 %s 차례…" % enemy_name) + "   %d/%d" % [rules.turn_no + 1, TacticsRules.MAX_TURNS]
-	flag_label.text = "🏳 깃발  나 %d/%d  ·  상대 %d/%d" % [
-			rules.flag_count[my_side], TacticsRules.FLAG_WIN, rules.flag_count[1 - my_side], TacticsRules.FLAG_WIN]
-	actions_label.text = "남은 행동 " + "●".repeat(rules.actions_left) + "○".repeat(maxi(0, 2 - rules.actions_left)) if mine else ""
-	end_button.visible = mine
-	end_button.disabled = not mine or _waiting_reply
-	skip_button.visible = mine and _sel != -1
-	if _sel != -1:
-		_show_info(_sel)
-		hint_label.text = "파랑 칸 = 이동 (바꿀 수 있어요)\n빨강 적 = 공격 (숫자는 예상 피해)"
-	elif mine:
-		info_label.text = "움직일 병사를 톡!\n적을 톡 하면 그 적이 닿는 곳이\n주황으로 보여요"
-		hint_label.text = "🏳 깃발 칸에 내 병사를 두고 차례를 끝내면\n깃발 점수 +1 (옆에 적이 붙으면 다툼 중)"
-
-
-func _opp_name() -> String:
-	for id in Net.match_players:
-		if id != Net.my_id():
-			return Net.match_players[id]
-	return "상대"
-
-
-func _show_info(uid: int) -> void:
-	var u: Dictionary = rules.unit(uid)
-	var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
-	var rng_text: String = str(inf["rmax"]) if inf["rmin"] == inf["rmax"] else "%d~%d" % [inf["rmin"], inf["rmax"]]
-	info_label.text = "%s %s  ❤ %d/%d\n👣 이동 %d  ⚔ 공격 %d  🎯 %s칸\n%s" % [inf["icon"], inf["name"], u["hp"], inf["hp"], inf["move"], inf["atk"], rng_text, inf["skill"]]
+	_set_buttons()
+	hud.queue_redraw()
+	card.queue_redraw()
 
 
 # ─── 터치 ───
 
 func _input(event: InputEvent) -> void:
-	if _overlay != null or not (event is InputEventScreenTouch) or not event.pressed or event.index != 0:
+	if _overlay != null or not (event is InputEventScreenTouch or event is InputEventScreenDrag) or event.index != 0:
 		return
 	var p: Vector2 = event.position - stage.position - BOARD_POS
-	if p.x < 0 or p.y < 0 or p.x >= view.size.x or p.y >= view.size.y:
-		return
-	var c := view.cell_at(p)
+	var on_board := p.x >= 0 and p.y >= 0 and p.x < view.size.x and p.y < view.size.y
 	if phase == "deploy":
-		_deploy_tap(c)
+		_deploy_input(event, p, on_board)
+		return
+	if not (event is InputEventScreenTouch) or not event.pressed or not on_board:
 		return
 	if phase != "battle" or rules.winner != -1:
 		return
-	_battle_tap(c)
+	_battle_tap(view.cell_at(p))
+
+
+# 배치: 끌어서 놓기 + 톡 톡
+func _deploy_input(event: InputEvent, p: Vector2, on_board: bool) -> void:
+	if event is InputEventScreenTouch and event.pressed and on_board:
+		var c := view.cell_at(p)
+		var idx := _deploy_cell_index(c)
+		if _deploy_pick != -1 and idx != _deploy_pick:
+			_deploy_place(_deploy_pick, c)   # 톡 → 톡
+			_deploy_pick = -1
+			view.selected = -1
+			return
+		if idx != -1:
+			_drag_idx = idx
+			_drag_moved = false
+			view.drag_uid = _deploy_uid(idx)
+			view.drag_pos = p
+	elif event is InputEventScreenDrag and _drag_idx != -1:
+		if p.distance_to(view.drag_pos) > 4.0:
+			_drag_moved = true
+		view.drag_pos = p
+	elif event is InputEventScreenTouch and not event.pressed and _drag_idx != -1:
+		var idx := _drag_idx
+		_drag_idx = -1
+		view.drag_uid = -1
+		if _drag_moved and on_board and view.cell_at(p) != my_layout[idx][1]:
+			_deploy_place(idx, view.cell_at(p))
+			_deploy_pick = -1
+			view.selected = -1
+		elif _deploy_pick == idx:
+			_deploy_pick = -1
+			view.selected = -1
+		else:
+			_deploy_pick = idx
+			view.selected = _deploy_uid(idx)
+			Sfx.play("move", 1.2)
 
 
 func _battle_tap(c: Vector2i) -> void:
 	var uid := rules.unit_at(c)
 	var my_turn := rules.turn == my_side and not _waiting_reply
-	# 1) 고른 병사가 있을 때: 빨강 적 → 공격 확정, 파랑 칸 → 그 자리로
 	if _sel != -1 and my_turn:
-		if uid != -1 and view.attack_marks.has(uid):
-			_commit(_sel, _sel_to, uid)
+		# 예상 창이 떠 있는 대상을 한 번 더 톡 = 확정
+		if uid != -1 and uid == _forecast_target:
+			_on_attack_pressed()
+			return
+		if uid != -1 and (view.attack_marks.has(uid) or view.heal_marks.has(uid)):
+			_forecast_target = uid
+			view.focus_target = uid
+			Sfx.play("rotate", 1.2, -6.0)
+			_refresh()
 			return
 		if view.move_cells.has(c) and (uid == -1 or uid == _sel):
 			_sel_to = c
+			_forecast_target = -1
 			_mark_selection()
 			Sfx.play("move", 1.3, -8.0)
 			return
-	# 2) 내 병사 고르기
+	_forecast_target = -1
 	if uid != -1 and rules.unit(uid)["side"] == my_side:
 		if my_turn and rules.can_act(my_side, uid):
 			_sel = uid
@@ -523,58 +947,47 @@ func _battle_tap(c: Vector2i) -> void:
 			_mark_selection()
 			Sfx.play("move", 1.2)
 		else:
-			view.clear_marks()
 			_sel = -1
-			_show_info(uid)
-			hint_label.text = "이번 차례에 이미 움직였어요" if rules.unit(uid)["acted"] else ""
-		_refresh_keep_info(uid)
+			view.clear_marks()
+			_info_uid = uid
+		_refresh()
 		return
-	# 3) 적: 그 적이 다음에 닿는 범위(주황)
 	if uid != -1:
 		_sel = -1
 		view.clear_marks()
 		view.threat_cells = _threat_of(uid)
-		_show_info(uid)
-		hint_label.text = "주황 = 이 적이 다음 차례에 공격할 수 있는 곳"
-		skip_button.visible = false
+		_info_uid = uid
+		_refresh()
 		return
-	# 4) 빈 칸: 고르기 취소
 	_sel = -1
+	_info_uid = -1
 	view.clear_marks()
 	_refresh()
 
 
-func _refresh_keep_info(uid: int) -> void:
-	_refresh()
-	if _sel == -1:
-		_show_info(uid)
-
-
-# 고른 병사의 이동 칸(파랑)과, 옮길 자리에서 칠 수 있는 적(빨강 + 예상 피해)
+# 고른 병사: 이동 칸, 경로 화살표, 옮길 자리에서의 공격·치료 대상
 func _mark_selection() -> void:
 	view.clear_marks()
 	view.selected = _sel
 	var reach := rules.reach(_sel)
 	view.move_cells = reach
-	if _sel_to != rules.unit(_sel)["cell"]:
-		view.ghost = {"uid": _sel, "cell": _sel_to}
-	var moved: int = int(reach.get(_sel_to, 0))
-	# 옮길 자리에서 미리 보려고 잠깐 병사를 그 자리로 옮겨 계산
 	var u: Dictionary = rules.unit(_sel)
 	var home: Vector2i = u["cell"]
+	if _sel_to != home:
+		view.ghost = {"uid": _sel, "cell": _sel_to}
+		view.path = rules.path_to(_sel, _sel_to)
+	var moved: int = int(reach.get(_sel_to, 0))
 	u["cell"] = _sel_to
 	for t in rules.targets_from(_sel, _sel_to):
-		var hits := rules.preview(_sel, _sel_to, moved, t)
-		var dmg := 0
-		for h in hits:
-			if h[0] == t:
-				dmg = h[1]
-		var text := "-%d" % dmg
-		if hits.size() > 1:
-			text += " +%d명" % (hits.size() - 1)
-		if rules.counters(_sel, t) and int(rules.unit(t)["hp"]) > dmg:
-			text += " ↩1"
-		view.attack_marks[t] = text
+		var fc := rules.forecast(_sel, _sel_to, moved, t)
+		var hits: Array = fc["hits"]
+		if fc["heal"]:
+			view.heal_marks[t] = "+%d" % absi(int(hits[0][1]))
+		else:
+			var text := "-%d" % int(hits[0][1])
+			if int(fc["counter"]) > 0:
+				text += " ↩%d" % int(fc["counter"])
+			view.attack_marks[t] = text
 	u["cell"] = home
 	_refresh()
 
@@ -582,11 +995,14 @@ func _mark_selection() -> void:
 func _threat_of(uid: int) -> Dictionary:
 	var out := {}
 	var inf: Dictionary = rules.info(uid)
+	if int(inf["atk"]) <= 0:
+		return out
 	for c in rules.reach(uid):
+		var rmax := rules.range_max(uid, c)
 		for y in range(TacticsRules.ROWS):
 			for x in range(TacticsRules.COLS):
 				var d: int = absi(x - c.x) + absi(y - c.y)
-				if d >= int(inf["rmin"]) and d <= int(inf["rmax"]):
+				if d >= int(inf["rmin"]) and d <= rmax:
 					out[Vector2i(x, y)] = true
 	return out
 
@@ -594,6 +1010,7 @@ func _threat_of(uid: int) -> Dictionary:
 func _commit(uid: int, to: Vector2i, target: int) -> void:
 	view.clear_marks()
 	_sel = -1
+	_forecast_target = -1
 	if _authority():
 		_do_act(my_side, uid, to, target)
 	else:
@@ -603,9 +1020,19 @@ func _commit(uid: int, to: Vector2i, target: int) -> void:
 	_refresh()
 
 
-func _on_skip_pressed() -> void:
+func _on_attack_pressed() -> void:
+	if _sel != -1 and _forecast_target != -1:
+		_commit(_sel, _sel_to, _forecast_target)
+
+
+func _cancel_forecast() -> void:
+	_forecast_target = -1
+	view.focus_target = -1
+	_refresh()
+
+
+func _on_wait_pressed() -> void:
 	if phase == "deploy":
-		_close_overlay()
 		_open_draft()
 		return
 	if _sel != -1:
@@ -620,18 +1047,60 @@ func _on_end_pressed() -> void:
 		return
 	view.clear_marks()
 	_sel = -1
+	_forecast_target = -1
 	if _authority():
 		_do_end(my_side)
 	else:
 		_waiting_reply = true
 		Net.send_game("end", {"n": _applied})
 		get_tree().create_timer(3.0).timeout.connect(func(): _waiting_reply = false)
+	_refresh()
+
+
+# ═══════════════ 도움말 ═══════════════
+
+func _open_help() -> void:
+	var o := _overlay_panel(0.96)
+	_lbl(o, "❔ 전술 대전 규칙", 40, Rect2(0, 18, 720, 60), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	var lines := [
+		"🎯 이기기: 상대 👑 대장을 쓰러뜨리거나, 🏳 깃발 위에서 내 차례를 %d번 끝내기 (옆에 적이 있으면 멈춤)" % TacticsRules.FLAG_WIN,
+		"🔁 차례마다 병사 2명이 한 번씩 '이동 → 공격(또는 치료)'",
+		"⚔ 피해 = 공격력 + 보너스 − 막기 (최소 1), 운은 없어요",
+		"➕ 협공 +1: 치는 적 옆에 내 병사가 또 있으면",
+		"➕ 언덕 +1: 언덕 위에서 치면 (멀리 쏘는 병사는 사거리 +1)",
+		"➕ 돌격 +1: 기병이 3칸 넘게 달려와 치면 (창병에겐 안 통함)",
+		"➖ 숲에 있으면 −1, 방패병 옆이면 −1",
+		"↩ 반격: 붙어서 맞고 살면 1 (창병은 2, 기병에게 3)",
+		"💧 샘: 내 차례 끝에 서 있으면 체력 +1",
+		"🌊 강과 바위는 못 지나가요 (화살·마법은 넘어감), 🌉 다리로 건너요",
+	]
+	var y := 90.0
+	for l in lines:
+		var h := 64.0 if String(l).length() > 32 else 42.0
+		_lbl(o, l, 21, Rect2(30, y, 660, h), HORIZONTAL_ALIGNMENT_LEFT).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		y += h + 4
+	y += 8
+	for kind in ["king"] + TacticsRules.KINDS:
+		var inf: Dictionary = TacticsRules.UNITS[kind]
+		_lbl(o, "%s %s ❤%d 👣%d — %s" % [inf["icon"], inf["name"], inf["hp"], inf["move"], inf["skill"]], 18, Rect2(30, y, 660, 34), HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.85))
+		y += 36
+	_btn(o, "알겠어요", Rect2(160, 1176, 400, 90), Color("#2f8a5a"), _close_overlay, 32)
 
 
 # ═══════════════ 연결 ═══════════════
 
 func _on_msg(_id: int, kind: String, data: Dictionary) -> void:
 	match kind:
+		"hello":
+			if Net.is_host:
+				Net.send_game("map", {"name": map_name, "seed": map_seed})
+		"map":
+			if not Net.is_host:
+				map_name = String(data["name"])
+				map_seed = int(data["seed"])
+				if phase == "deploy":
+					_build_deploy_rules()
+					_build_map_row()
 		"army":
 			if Net.is_host:
 				_opp_layout = _unpack(data["army"])
@@ -639,10 +1108,9 @@ func _on_msg(_id: int, kind: String, data: Dictionary) -> void:
 				_try_host_start()
 		"start":
 			if not Net.is_host:
-				_begin(int(data["seed"]), [_unpack(data["a0"]), _unpack(data["a1"])], int(data["first"]))
+				_begin(int(data["seed"]), String(data["map"]), [_unpack(data["a0"]), _unpack(data["a1"])], int(data["first"]))
 		"act":
 			if Net.is_host:
-				# 손님 요청: 손님 차례일 때만
 				if phase == "battle" and rules.turn == 1 and int(data["n"]) == _applied:
 					_do_act(1, int(data["uid"]), Vector2i(int(data["x"]), int(data["y"])), int(data["target"]))
 			elif int(data["n"]) == _applied:
@@ -673,65 +1141,82 @@ func _opponent_gone() -> void:
 		return
 	phase = "over"
 	var o := _overlay_panel()
-	GameUI.label(o, "🏆 승리!\n(상대가 나갔어요)", 60, Rect2(0, 360, 720, 220))
-	GameUI.button(o, "나가기", Rect2(40, 900, 640, 130), Color("#5a3d3d"), _go_lobby, 40)
+	_lbl(o, "🏆 승리!\n(상대가 나갔어요)", 60, Rect2(0, 360, 720, 220), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	_btn(o, "나가기", Rect2(40, 900, 640, 130), Color("#7a3b3b"), _go_lobby, 40)
 
 
-# ═══════════════ 알림, 끝 ═══════════════
-
-var _banner_until := 0.0
-
-
-func _show_banner(text: String, secs: float) -> void:
-	banner.text = text
-	_banner_until = _clock + secs
-	banner.pivot_offset = banner.size / 2.0
-	banner.scale = Vector2(0.5, 0.5)
-	var tw := create_tween()
-	tw.tween_property(banner, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(secs)
-	tw.tween_callback(func():
-		if _clock >= _banner_until - 0.01:
-			banner.text = "")
-
+# ═══════════════ 끝 화면 ═══════════════
 
 func _show_result() -> void:
 	if phase == "over":
 		return
 	phase = "over"
+	_set_buttons()
 	var w := rules.winner
 	var win := w == my_side
 	Sfx.play("win" if win else ("level" if w == -2 else "lose"))
-	var o := _overlay_panel()
-	(o as ColorRect).color = Color(0.1, 0.14, 0.12, 0.82)
+	var o := _overlay_panel(0.86)
 	if win:
-		for k in range(4):
-			fx.burst(Vector2(120 + k * 160, 260), [Color("#3d8bff"), Color("#ffd166"), Color("#2fcf7f"), Color("#ff5a6e")][k], 26, 600.0, 10.0)
-	var title := "🏆 승리!" if win else ("🤝 무승부" if w == -2 else "😢 패배")
-	var t := GameUI.label(o, title, 80, Rect2(0, 160, 720, 140))
-	t.pivot_offset = Vector2(360, 70)
-	t.scale = Vector2(0.4, 0.4)
-	create_tween().tween_property(t, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var cols: Array[Color] = [TacticsView.MINE, ACCENT, Color("#2fcf7f"), TacticsView.ENEMY, Color.WHITE]
+		for k in range(5):
+			fx.burst(Vector2(80 + k * 140, 240), cols[k], 28, 620.0, 10.0)
+	var title := "승리!" if win else ("무승부" if w == -2 else "패배")
+	var col: Color = ACCENT if win else (Color("#8a96a3") if w == -2 else Color("#c25b5b"))
 	var why := {"king": "👑 대장을 쓰러뜨렸어요" if win else "👑 대장이 쓰러졌어요",
-			"flag": "🏳 깃발을 %d차례 지켰어요" % TacticsRules.FLAG_WIN if win else "🏳 상대가 깃발을 지켰어요",
+			"flag": ("🏳 깃발을 %d차례 지켰어요" % TacticsRules.FLAG_WIN) if win else "🏳 상대가 깃발을 지켰어요",
 			"time": "⏱ 시간 끝 — 남은 체력 %d : %d" % [rules.hp_sum(my_side), rules.hp_sum(1 - my_side)]}
-	GameUI.label(o, why.get(rules.end_reason, ""), 34, Rect2(0, 320, 720, 80))
-	var lost := [0, 0]
-	for u in rules.units:
-		if int(u["hp"]) <= 0:
-			lost[u["side"]] += 1
-	GameUI.label(o, "쓰러뜨린 적 %d  ·  잃은 병사 %d  ·  %d차례" % [lost[1 - my_side], lost[my_side], rules.turn_no + 1], 28, Rect2(0, 410, 720, 60))
+	var reason: String = why.get(rules.end_reason, "")
+	var me: Dictionary = rules.stats[my_side]
+	var them: Dictionary = rules.stats[1 - my_side]
+	var banner := Control.new()
+	banner.size = STAGE_SIZE
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	o.add_child(banner)
+	banner.draw.connect(func():
+		# 리본 제목
+		var rr := Rect2(80, 150, 560, 130)
+		var dark := col.darkened(0.4)
+		banner.draw_colored_polygon(PackedVector2Array([rr.position + Vector2(-40, 30), rr.position + Vector2(0, 14), rr.position + Vector2(0, 144), rr.position + Vector2(-40, 130), rr.position + Vector2(-22, 80)]), dark)
+		banner.draw_colored_polygon(PackedVector2Array([Vector2(rr.end.x + 40, rr.position.y + 30), Vector2(rr.end.x + 22, rr.position.y + 80), Vector2(rr.end.x + 40, rr.position.y + 130), Vector2(rr.end.x, rr.position.y + 144), Vector2(rr.end.x, rr.position.y + 14)]), dark)
+		_panel_box(banner, rr, col.darkened(0.1), 14, Color(1, 1, 1, 0.8))
+		var font := banner.get_theme_default_font()
+		var ttl := ("🏆 " if win else "") + title
+		banner.draw_string_outline(font, Vector2(rr.position.x, rr.position.y + 92), ttl, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 72, 10, Color(0, 0, 0, 0.5))
+		banner.draw_string(font, Vector2(rr.position.x, rr.position.y + 92), ttl, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, 72, Color.WHITE)
+		_text_on(banner, reason, Vector2(0, 340), 30, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 720)
+		_text_on(banner, "🗺 %s · %d차례" % [map_name, rules.turn_no + 1], Vector2(0, 384), 22, Color(1, 1, 1, 0.65), HORIZONTAL_ALIGNMENT_CENTER, 720)
+		# 기록 카드: 나 vs 상대 막대
+		_panel_box(banner, Rect2(40, 410, 640, 330), Color("#1c2731"), 20)
+		_text_on(banner, "나", Vector2(70, 450), 24, TacticsView.MINE)
+		_text_on(banner, _enemy_name(), Vector2(330, 450), 24, TacticsView.ENEMY, HORIZONTAL_ALIGNMENT_RIGHT, 320)
+		var rows := [["⚔ 준 피해", int(me["dealt"]), int(them["dealt"])], ["💀 쓰러뜨림", int(me["kills"]), int(them["kills"])], ["💚 치료", int(me["healed"]), int(them["healed"])]]
+		var y := 470.0
+		for row in rows:
+			var a: int = row[1]
+			var b: int = row[2]
+			_text_on(banner, String(row[0]), Vector2(0, y + 24), 22, Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 720)
+			var bar := Rect2(120, y + 38, 480, 24)
+			banner.draw_rect(bar, Color(0, 0, 0, 0.4))
+			if a + b > 0:
+				var wl := bar.size.x * float(a) / float(a + b)
+				banner.draw_rect(Rect2(bar.position, Vector2(wl, bar.size.y)), TacticsView.MINE)
+				banner.draw_rect(Rect2(bar.position + Vector2(wl, 0), Vector2(bar.size.x - wl, bar.size.y)), TacticsView.ENEMY)
+			_text_on(banner, str(a), Vector2(60, y + 60), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 50)
+			_text_on(banner, str(b), Vector2(610, y + 60), 26, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 50)
+			y += 86)
+	banner.queue_redraw()
 	if _authority():
-		GameUI.button(o, "🔁 한 번 더 (부대 다시 짜기)", Rect2(40, 800, 640, 150), Color("#3d6a4f"), _on_again_pressed, 38)
+		_btn(o, "🔁 한 번 더", Rect2(60, 790, 600, 130), Color("#2f8a5a"), _on_again_pressed, 38)
 	else:
-		GameUI.label(o, "방장이 한 번 더를 누르기를 기다려요", 28, Rect2(0, 830, 720, 80))
-	GameUI.button(o, "나가기", Rect2(40, 990, 640, 120), Color("#5a3d3d"), _go_lobby, 38)
+		_lbl(o, "방장이 한 번 더를 누르기를 기다려요", 26, Rect2(0, 820, 720, 80))
+	_btn(o, "나가기", Rect2(60, 950, 600, 110), Color("#7a3b3b"), _go_lobby, 34)
 
 
 func _on_again_pressed() -> void:
 	if not practice:
 		Net.send_game("again", {})
 	_opp_ready = false
+	map_seed = randi()
 	_open_draft()
 
 
@@ -739,21 +1224,20 @@ func _on_quit_pressed() -> void:
 	if practice or phase != "battle":
 		_go_lobby()
 		return
-	var o := _overlay_panel()
-	(o as ColorRect).color = Color(0, 0, 0, 0.75)
-	GameUI.label(o, "그만할까요?\n(나가면 지게 돼요)", 48, Rect2(0, 360, 720, 200))
-	GameUI.button(o, "계속하기", Rect2(40, 620, 640, 140), Color("#3d6a4f"), _close_overlay, 42)
-	GameUI.button(o, "그만하기", Rect2(40, 790, 640, 130), Color("#5a3d3d"), _go_lobby, 40)
+	var o := _overlay_panel(0.8)
+	_lbl(o, "그만할까요?\n(나가면 지게 돼요)", 46, Rect2(0, 360, 720, 200))
+	_btn(o, "계속하기", Rect2(60, 620, 600, 130), Color("#2f8a5a"), _close_overlay, 40)
+	_btn(o, "그만하기", Rect2(60, 780, 600, 120), Color("#7a3b3b"), _go_lobby, 38)
 
 
-# 안드로이드 뒤로 가기
+# 안드로이드 뒤로 가기: 창 닫기 → 한 단계 뒤로
 func on_back() -> void:
-	if phase in ["draft", "over"] or practice:
-		_go_lobby()
-	elif phase == "deploy":
-		_on_skip_pressed()
-	elif _overlay != null:
+	if _overlay != null and phase in ["battle", "deploy", "wait"]:
 		_close_overlay()
+	elif phase == "deploy":
+		_open_draft()
+	elif phase in ["draft", "over"] or practice:
+		_go_lobby()
 	else:
 		_on_quit_pressed()
 

@@ -1,0 +1,38 @@
+# 🧩 전술 대전 문제 (자동으로 만든 것: C:/Claude_code_tests/block_battle/make_tactics_puzzles.gd).
+# 모두 "이번 차례에 상대 장군을 잡아라". 편 0(아래)의 차례, 행동 2번. units: [편, 종류, x, y, 체력]
+# acts: 꼭 필요한 행동 수, sol: 풀이 한 가지 [[병사 번호, x, y, 칠 대상], ...] (💡 힌트에 씀)
+class_name TacticsPuzzles
+extends RefCounted
+
+const LIST := [
+	{"map": "강 건너기", "gens": ["wind", "castle"], "acts": 1, "units": [[1, "king", 1, 3, 2], [0, "king", 0, 7, 5], [0, "archer", 0, 5, 3]], "sol": [[2, 0, 5, 0]]},
+	{"map": "초원", "gens": ["wind", "lion"], "acts": 1, "units": [[1, "king", 0, 1, 2], [0, "king", 4, 8, 5], [0, "horse", 0, 3, 3]], "sol": [[2, 0, 2, 0]]},
+	{"map": "강 건너기", "gens": ["wind", "castle"], "acts": 1, "units": [[1, "king", 2, 3, 2], [0, "king", 0, 7, 5], [0, "mage", 6, 6, 1], [0, "horse", 3, 4, 3]], "sol": [[3, 3, 3, 0]]},
+	{"map": "초원", "gens": ["wind", "lion"], "acts": 1, "units": [[1, "king", 1, 1, 1], [1, "healer", 1, 0, 2], [0, "king", 5, 6, 5], [0, "archer", 5, 5, 1], [0, "archer", 3, 3, 3]], "sol": [[4, 3, 2, 0]]},
+	{"map": "언덕 요새", "gens": ["lion", "lion"], "acts": 1, "units": [[1, "king", 4, 2, 1], [1, "shield", 4, 1, 6], [0, "king", 2, 7, 6], [0, "horse", 5, 6, 2], [0, "archer", 5, 4, 1]], "sol": [[3, 4, 3, 0]]},
+	{"map": "언덕 요새", "gens": ["wind", "owl"], "acts": 1, "units": [[1, "king", 5, 0, 1], [1, "sword", 3, 1, 4], [0, "king", 3, 7, 5], [0, "mage", 1, 3, 1], [0, "archer", 2, 3, 2]], "sol": [[4, 2, 0, 0]]},
+	{"map": "샘 다툼", "gens": ["owl", "wind"], "acts": 2, "units": [[1, "king", 6, 1, 3], [1, "mage", 5, 1, 3], [0, "king", 5, 8, 4], [0, "archer", 5, 5, 1], [0, "archer", 5, 2, 1]], "sol": [[3, 6, 4, 0], [4, 5, 2, 0]]},
+	{"map": "숲 속", "gens": ["wind", "owl"], "acts": 2, "units": [[1, "king", 4, 0, 4], [1, "shield", 3, 2, 6], [0, "king", 2, 6, 5], [0, "archer", 6, 4, 3], [0, "spear", 6, 1, 3]], "sol": [[3, 5, 2, 0], [4, 5, 0, 0]]},
+	{"map": "초원", "gens": ["wind", "lion"], "acts": 2, "units": [[1, "king", 5, 2, 4], [1, "horse", 4, 1, 4], [0, "king", 3, 5, 5], [0, "archer", 2, 3, 3], [0, "spear", 5, 6, 4]], "sol": [[3, 2, 2, 0], [4, 5, 3, 0]]},
+	{"map": "숲 속", "gens": ["lion", "owl"], "acts": 2, "units": [[1, "king", 2, 1, 4], [1, "spear", 0, 2, 5], [1, "sword", 4, 3, 2], [0, "king", 2, 8, 6], [0, "archer", 5, 2, 2], [0, "horse", 6, 2, 2]], "sol": [[4, 5, 1, 0], [5, 3, 1, 0]]},
+	{"map": "초원", "gens": ["castle", "castle"], "acts": 2, "units": [[1, "king", 6, 2, 3], [1, "healer", 4, 0, 1], [0, "king", 4, 8, 8], [0, "spear", 3, 5, 3], [0, "horse", 3, 4, 4], [0, "sword", 5, 3, 4]], "sol": [[5, 5, 2, 0], [4, 6, 3, 0]]},
+	{"map": "초원", "gens": ["wind", "lion"], "acts": 2, "units": [[1, "king", 4, 3, 4], [1, "shield", 5, 4, 4], [0, "king", 0, 5, 5], [0, "spear", 4, 6, 5], [0, "archer", 4, 7, 1], [0, "shield", 1, 5, 7]], "sol": [[3, 4, 4, 0], [4, 4, 6, 0]]},
+	{"map": "강 건너기", "gens": ["castle", "wind"], "acts": 2, "units": [[1, "king", 6, 1, 4], [1, "archer", 5, 0, 2], [0, "king", 5, 6, 8], [0, "horse", 3, 7, 4], [0, "mage", 5, 3, 1], [0, "horse", 3, 2, 3]], "sol": [[4, 5, 2, 0], [5, 5, 1, 0]]},
+	{"map": "언덕 요새", "gens": ["owl", "wind"], "acts": 2, "units": [[1, "king", 3, 1, 4], [1, "spear", 4, 1, 2], [0, "king", 0, 8, 4], [0, "spear", 0, 2, 3], [0, "archer", 5, 5, 1], [0, "mage", 4, 3, 1]], "sol": [[4, 4, 4, 0], [5, 4, 3, 1]]},
+	{"map": "강 건너기", "gens": ["wind", "castle"], "acts": 2, "units": [[1, "king", 6, 3, 3], [1, "healer", 6, 5, 1], [0, "king", 0, 7, 5], [0, "horse", 3, 5, 3], [0, "spear", 3, 8, 5], [0, "shield", 3, 4, 5], [0, "mage", 4, 5, 2]], "sol": [[5, 3, 3, -1], [3, 5, 3, 0]]},
+	{"map": "강 건너기", "gens": ["castle", "owl"], "acts": 2, "units": [[1, "king", 5, 0, 4], [1, "shield", 6, 2, 6], [1, "horse", 3, 2, 3], [0, "king", 2, 8, 8], [0, "archer", 2, 1, 1], [0, "spear", 4, 1, 3], [0, "horse", 1, 3, 3], [0, "mage", 5, 6, 2]], "sol": [[4, 2, 0, 0], [5, 4, 0, 0]]},
+	{"map": "초원", "gens": ["lion", "owl"], "acts": 2, "units": [[1, "king", 0, 1, 3], [1, "archer", 2, 0, 2], [1, "mage", 1, 0, 3], [1, "archer", 0, 2, 3], [0, "king", 0, 7, 6], [0, "mage", 1, 4, 3], [0, "spear", 2, 2, 4], [0, "sword", 2, 7, 4]], "sol": [[5, 1, 3, 3], [6, 1, 1, 0]]},
+	{"map": "숲 속", "gens": ["owl", "castle"], "acts": 2, "units": [[1, "king", 5, 3, 3], [1, "sword", 3, 4, 5], [1, "shield", 3, 1, 4], [0, "king", 5, 7, 4], [0, "shield", 2, 8, 6], [0, "spear", 6, 5, 3], [0, "archer", 3, 5, 1]], "sol": [[5, 6, 3, 0], [6, 4, 5, 0]]},
+	{"map": "숲 속", "gens": ["castle", "lion"], "acts": 2, "units": [[1, "king", 5, 1, 3], [1, "archer", 6, 3, 2], [0, "king", 2, 5, 8], [0, "spear", 6, 5, 4], [0, "mage", 5, 3, 2], [0, "archer", 3, 3, 3]], "sol": [[4, 5, 3, 0], [5, 3, 2, 0]]},
+	{"map": "강 건너기", "gens": ["lion", "lion"], "acts": 2, "units": [[1, "king", 5, 2, 4], [1, "spear", 6, 1, 4], [1, "archer", 5, 0, 2], [0, "king", 0, 5, 6], [0, "mage", 6, 3, 1], [0, "horse", 1, 3, 4], [0, "shield", 5, 5, 7]], "sol": [[4, 6, 3, 0], [5, 4, 2, 0]]},
+	{"map": "강 건너기", "gens": ["wind", "lion"], "acts": 2, "units": [[1, "king", 2, 2, 4], [1, "spear", 4, 0, 3], [1, "sword", 4, 1, 3], [0, "king", 4, 8, 5], [0, "sword", 4, 5, 4], [0, "horse", 2, 6, 3], [0, "mage", 4, 6, 1], [0, "horse", 2, 5, 3]], "sol": [[7, 3, 2, 0], [5, 2, 3, 0]]},
+	{"map": "강 건너기", "gens": ["lion", "castle"], "acts": 2, "units": [[1, "king", 6, 3, 4], [1, "spear", 4, 2, 5], [1, "mage", 4, 3, 1], [1, "sword", 5, 5, 3], [0, "king", 0, 5, 6], [0, "archer", 6, 8, 3], [0, "mage", 4, 5, 2], [0, "sword", 5, 6, 3], [0, "mage", 6, 6, 3]], "sol": [[8, 6, 5, 0], [5, 6, 6, 0]]},
+	{"map": "샘 다툼", "gens": ["lion", "owl"], "acts": 2, "units": [[1, "king", 4, 1, 4], [1, "archer", 2, 0, 1], [1, "sword", 6, 3, 3], [0, "king", 5, 8, 6], [0, "archer", 5, 2, 3], [0, "sword", 3, 3, 3], [0, "spear", 0, 4, 4], [0, "horse", 5, 6, 4]], "sol": [[4, 5, 2, 0], [5, 3, 1, 0]]},
+	{"map": "강 건너기", "gens": ["castle", "wind"], "acts": 2, "units": [[1, "king", 1, 2, 4], [1, "horse", 3, 2, 4], [1, "healer", 1, 3, 3], [0, "king", 6, 6, 8], [0, "spear", 3, 3, 3], [0, "horse", 4, 4, 4], [0, "sword", 0, 3, 5], [0, "horse", 2, 5, 2]], "sol": [[4, 2, 2, 0], [6, 0, 2, 0]]},
+	{"map": "강 건너기", "gens": ["wind", "castle"], "acts": 2, "units": [[1, "king", 6, 3, 4], [1, "archer", 5, 3, 2], [0, "king", 6, 7, 5], [0, "archer", 5, 8, 3], [0, "shield", 3, 7, 7], [0, "mage", 6, 6, 2], [0, "horse", 4, 4, 2]], "sol": [[3, 5, 5, 0], [5, 6, 5, 0]]},
+	{"map": "숲 속", "gens": ["owl", "owl"], "acts": 2, "units": [[1, "king", 0, 1, 4], [1, "sword", 0, 3, 3], [0, "king", 2, 6, 4], [0, "shield", 1, 2, 6], [0, "archer", 4, 2, 3], [0, "mage", 4, 7, 2], [0, "horse", 0, 6, 4]], "sol": [[3, 1, 1, 0], [4, 3, 1, 0]]},
+	{"map": "언덕 요새", "gens": ["lion", "owl"], "acts": 2, "units": [[1, "king", 0, 2, 4], [1, "spear", 1, 2, 3], [1, "horse", 2, 3, 2], [1, "horse", 0, 0, 4], [0, "king", 0, 8, 6], [0, "archer", 1, 5, 1], [0, "horse", 2, 5, 3], [0, "horse", 3, 8, 3], [0, "sword", 3, 5, 4]], "sol": [[5, 1, 6, 1], [6, 1, 2, 0]]},
+	{"map": "강 건너기", "gens": ["castle", "owl"], "acts": 2, "units": [[1, "king", 1, 0, 4], [1, "spear", 1, 2, 3], [0, "king", 5, 6, 8], [0, "mage", 0, 1, 1], [0, "shield", 4, 3, 7], [0, "archer", 4, 1, 1], [0, "mage", 4, 4, 1]], "sol": [[3, 0, 0, 0], [5, 4, 0, 0]]},
+	{"map": "언덕 요새", "gens": ["owl", "lion"], "acts": 2, "units": [[1, "king", 2, 0, 3], [1, "horse", 2, 2, 1], [1, "shield", 1, 1, 6], [1, "spear", 0, 1, 5], [0, "king", 2, 5, 4], [0, "horse", 4, 4, 2], [0, "shield", 3, 5, 5], [0, "horse", 6, 2, 3], [0, "horse", 1, 4, 2]], "sol": [[5, 2, 3, 1], [8, 2, 1, 0]]},
+	{"map": "샘 다툼", "gens": ["owl", "lion"], "acts": 2, "units": [[1, "king", 2, 2, 2], [1, "healer", 4, 0, 3], [1, "horse", 0, 0, 2], [0, "king", 1, 6, 4], [0, "mage", 4, 8, 1], [0, "shield", 0, 3, 5], [0, "archer", 0, 4, 1]], "sol": [[5, 1, 3, -1], [6, 0, 3, 0]]},
+]

@@ -20,6 +20,7 @@ const BG_BOTTOM := Color("#101722")
 const PANEL := Color("#1f2b33")
 const ACCENT := Color("#ffd166")
 const CARD_PITCH := 190.0        # 부대 짜기 병사 카드 줄 간격
+const PUZZLE_COLS := 5           # 문제 목록 한 줄의 단추 수
 const CARD_TOP := 244.0          # 부대 짜기 병사 카드가 시작하는 높이 (위에 장군 줄·점수 줄)
 
 var practice := true
@@ -48,6 +49,13 @@ var _drag_idx := -1
 var _drag_moved := false
 var _waiting_reply := false
 var _info_uid := -1               # 아래 카드에 보여 줄 병사
+# 🧩 문제 풀기 (혼자 하기에서만): TacticsPuzzles.LIST의 판을 이번 차례 안에 풀기
+var puzzle_mode := false
+var puzzle_index := 0             # 지금 푸는 문제 (0부터)
+var puzzle_done := 0              # 푼 문제 수 (이 다음 문제까지 열림)
+var _puzzle_list_open := false
+var _hint_step := 0               # 💡를 누른 횟수 (1: 병사 고르기, 2: 갈 칸까지)
+var hint_button: Button
 
 var stage: Control
 var view: TacticsView
@@ -88,6 +96,7 @@ func _ready() -> void:
 			break
 	if TacticsRules.army_cost(army_kinds) > TacticsRules.budget_for(my_general) or army_kinds.size() > TacticsRules.MAX_UNITS:
 		army_kinds = TacticsRules.PRESETS["균형"].duplicate()
+	puzzle_done = int(cfg.get_value("tactics", "puzzle_done", 0))
 	map_seed = randi()
 	_build_ui()
 	Net.game_msg.connect(_on_msg)
@@ -104,6 +113,7 @@ func _save() -> void:
 	cfg.set_value("tactics", "army", army_kinds)
 	cfg.set_value("tactics", "map", map_name)
 	cfg.set_value("tactics", "general", my_general)
+	cfg.set_value("tactics", "puzzle_done", puzzle_done)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -229,6 +239,7 @@ func _build_ui() -> void:
 	stage.add_child(card)
 	card.draw.connect(_draw_card)
 	wait_button = _btn(stage, "✓ 대기", Rect2(476, PANEL_Y + 70, 232, 88), Color("#4a5f8a"), _on_wait_pressed, 30)
+	hint_button = _btn(stage, "💡 힌트", Rect2(476, PANEL_Y + 70, 232, 88), Color("#8a6a1f"), _on_hint_pressed, 30)
 	end_button = _btn(stage, "차례 끝 ⏭", Rect2(476, PANEL_Y + 170, 232, 100), Color("#2f8a5a"), _on_end_pressed, 32)
 	attack_button = _btn(stage, "⚔ 공격!", Rect2(476, PANEL_Y + 20, 232, 150), Color("#c0392b"), _on_attack_pressed, 38)
 	cancel_button = _btn(stage, "취소", Rect2(476, PANEL_Y + 186, 232, 84), Color("#4b525c"), _cancel_forecast, 28)
@@ -325,6 +336,8 @@ func _draw_hud() -> void:
 
 
 func _enemy_name() -> String:
+	if puzzle_mode:
+		return "🧩 문제 %d" % (puzzle_index + 1)
 	if practice:
 		return "🤖 " + String(TacticsAI.LEVELS[ai_level]["name"])
 	for id in Net.match_players:
@@ -357,6 +370,16 @@ func _draw_card() -> void:
 	var uid := _sel if _sel != -1 else _info_uid
 	if mine:
 		_text_on(card, _pips_text(), Vector2(476, 46), 24, ACCENT, HORIZONTAL_ALIGNMENT_CENTER, 232)
+	if uid == -1 and puzzle_mode:
+		# 🧩 문제 안내
+		var pz: Dictionary = TacticsPuzzles.LIST[puzzle_index]
+		var eg: Dictionary = TacticsRules.GENERALS[rules.generals[1]]
+		_text_on(card, "🧩 문제 %d" % (puzzle_index + 1), Vector2(28, 52), 30, ACCENT)
+		_text_on(card, "이번 차례에 %s 상대 장군을 잡아라!" % eg["icon"], Vector2(28, 96), 22, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, 440)
+		_text_on(card, "행동 1번이면 돼요" if int(pz["acts"]) == 1 else "행동 2번을 잘 이어야 해요", Vector2(28, 134), 21, Color("#ffd98a"))
+		_text_on(card, "협공·언덕·돌격·호령 보너스를 써 봐요", Vector2(28, 170), 20, Color(1, 1, 1, 0.7), HORIZONTAL_ALIGNMENT_LEFT, 440)
+		_text_on(card, "적을 톡 → 그 적의 체력·능력", Vector2(28, 204), 20, Color(1, 1, 1, 0.6))
+		return
 	if uid == -1:
 		_text_on(card, "움직일 병사를 톡!" if mine else "상대가 생각하는 중…", Vector2(28, 56), 30, ACCENT if mine else Color(1, 1, 1, 0.7))
 		_text_on(card, "적을 톡 하면 그 적이 닿는 곳이 보여요", Vector2(28, 100), 21, Color(1, 1, 1, 0.75))
@@ -482,8 +505,10 @@ func _set_buttons() -> void:
 		end_button.text = "기다리는 중…"
 		wait_button.visible = false
 	else:
-		end_button.text = "차례 끝 ⏭"
+		end_button.text = "↺ 처음부터" if puzzle_mode else "차례 끝 ⏭"
 		wait_button.text = "✓ 대기"
+	# 🧩 문제에서는 병사를 안 골랐을 때 💡 힌트 (대기 단추 자리)
+	hint_button.visible = puzzle_mode and mine and _sel == -1 and not forecasting
 	map_row.visible = phase == "deploy"
 
 
@@ -491,6 +516,8 @@ func _set_buttons() -> void:
 
 func _open_draft() -> void:
 	phase = "draft"
+	puzzle_mode = false
+	_puzzle_list_open = false
 	_set_buttons()
 	var o := _overlay_panel()
 	_lbl(o, "🛡️ 전술 대전", 40, Rect2(0, 8, 720, 56), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
@@ -554,9 +581,11 @@ func _open_draft() -> void:
 	if practice:
 		var lv_buttons := []
 		for k in range(TacticsAI.LEVELS.size()):
-			var b := _btn(o, "🤖 " + String(TacticsAI.LEVELS[k]["name"]), Rect2(14 + k * 234, y, 224, 64), Color("#3b4652"), _pick_level.bind(k), 24)
+			var b := _btn(o, "🤖 " + String(TacticsAI.LEVELS[k]["name"]), Rect2(14 + k * 176, y, 168, 64), Color("#3b4652"), _pick_level.bind(k), 24)
 			lv_buttons.append(b)
 		GameUI.highlight(lv_buttons, ai_level)
+		# 🧩 문제 풀기 (혼자 하기만)
+		_btn(o, "🧩 문제 %d/%d" % [puzzle_done, TacticsPuzzles.LIST.size()], Rect2(14 + 3 * 176, y, 168, 64), Color("#8a6a1f"), _open_puzzles, 22)
 		y += 76
 	_draft_next = _btn(o, "지도·배치 ▶", Rect2(14, y, 520, 100), Color("#2f8a5a"), _draft_done, 36)
 	_btn(o, "나가기", Rect2(546, y, 160, 100), Color("#7a3b3b"), _go_lobby, 28)
@@ -855,7 +884,10 @@ func _do_act(side: int, uid: int, to: Vector2i, target: int) -> void:
 		Net.send_game("act", {"n": _applied - 1, "uid": uid, "x": to.x, "y": to.y, "target": target})
 	_consume()
 	if rules.actions_left <= 0 and rules.winner == -1:
-		_auto_end_at = _clock + 0.9
+		if puzzle_mode:
+			get_tree().create_timer(1.0).timeout.connect(_puzzle_fail)   # 행동을 다 썼는데 못 잡음
+		else:
+			_auto_end_at = _clock + 0.9
 	_refresh()
 
 
@@ -897,7 +929,7 @@ func _consume() -> void:
 				_ai_wait = 1.1
 				_show_ribbon("내 차례" if e["side"] == my_side else "%s 차례" % _enemy_name())
 			"end":
-				get_tree().create_timer(1.3).timeout.connect(_show_result)
+				get_tree().create_timer(1.3).timeout.connect(_puzzle_clear if puzzle_mode else _show_result)
 
 
 func _refresh() -> void:
@@ -1083,6 +1115,9 @@ func _on_end_pressed() -> void:
 	if phase == "deploy":
 		_deploy_ready()
 		return
+	if puzzle_mode:
+		_start_puzzle(puzzle_index)   # 문제에서는 차례 끝 대신 처음부터
+		return
 	if phase != "battle" or rules.turn != my_side:
 		return
 	view.clear_marks()
@@ -1095,6 +1130,111 @@ func _on_end_pressed() -> void:
 		Net.send_game("end", {"n": _applied})
 		get_tree().create_timer(3.0).timeout.connect(func(): _waiting_reply = false)
 	_refresh()
+
+
+# ═══════════════ 🧩 문제 풀기 ═══════════════
+
+# 문제 목록: 푼 문제 ✓, 다음 문제까지 열림, 그 뒤는 🔒
+func _open_puzzles() -> void:
+	puzzle_mode = false
+	phase = "draft"
+	_set_buttons()
+	var o := _overlay_panel()
+	_puzzle_list_open = true
+	_lbl(o, "🧩 전술 문제", 44, Rect2(0, 20, 720, 64), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	_lbl(o, "이번 차례 안에 상대 장군을 잡아라!", 24, Rect2(0, 86, 720, 40))
+	_lbl(o, "1~6: 한 번에 · 7~30: 두 번을 이어서 · 운 없음", 20, Rect2(0, 124, 720, 34), HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.65))
+	for i in range(TacticsPuzzles.LIST.size()):
+		var col := i % PUZZLE_COLS
+		var row := i / PUZZLE_COLS
+		var r := Rect2(24 + col * 136, 176 + row * 116, 128, 104)
+		var done := i < puzzle_done
+		var open := i <= puzzle_done
+		var color := Color("#2f8a5a") if done else (Color("#8a6a1f") if open else Color("#3b4652"))
+		var b := _btn(o, ("✓ %d" if done else "%d") % (i + 1) if open else "🔒", r, color, _start_puzzle.bind(i), 34)
+		b.disabled = not open
+	_btn(o, "◀ 부대 짜기", Rect2(60, 1100, 600, 110), Color("#4a5f8a"), _open_draft, 34)
+
+
+func _start_puzzle(i: int) -> void:
+	_close_overlay()
+	_puzzle_list_open = false
+	puzzle_mode = true
+	puzzle_index = i
+	_hint_step = 0
+	rules = TacticsRules.new()
+	rules.setup_puzzle(TacticsPuzzles.LIST[i])
+	map_name = rules.map_name
+	view.rules = rules
+	view.reset()
+	view.hide_enemy = false
+	view.zone_cells = []
+	phase = "battle"
+	_applied = 0
+	_sel = -1
+	_forecast_target = -1
+	_info_uid = -1
+	_auto_end_at = -1.0
+	_consume()
+	_show_ribbon("🧩 문제 %d" % (i + 1))
+	_refresh()
+
+
+# 💡 1번 누름: 먼저 움직일 병사를 골라 줌 / 2번: 갈 칸까지 (쓸 때마다 지금 판에서 다시 찾음)
+func _on_hint_pressed() -> void:
+	if not puzzle_mode or rules.winner != -1 or rules.actions_left <= 0:
+		return
+	var lines := rules.winning_lines(my_side, rules.actions_left, 1)
+	if lines.is_empty():
+		_show_ribbon("이제는 못 잡아요 ↺")
+		Sfx.play("danger")
+		return
+	var step: Array = lines[0][0]
+	_hint_step += 1
+	_sel = int(step[0])
+	_sel_to = rules.unit(_sel)["cell"]
+	if _hint_step >= 2:
+		_sel_to = step[1]
+	_forecast_target = -1
+	_mark_selection()
+	if _hint_step >= 2 and int(step[2]) != -1:
+		view.focus_target = int(step[2])
+	_show_ribbon("💡 %s 부터!" % rules.info(_sel)["name"] if _hint_step < 2 else "💡 여기로!")
+	Sfx.play("item_get")
+
+
+func _puzzle_fail() -> void:
+	if not puzzle_mode or rules.winner != -1 or phase != "battle":
+		return
+	var o := _overlay_panel(0.8)
+	_lbl(o, "아깝다!\n다시 해볼까?", 54, Rect2(0, 300, 720, 200), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	_lbl(o, "장군을 잡으려면 보너스를 모아 봐요", 24, Rect2(0, 510, 720, 40), HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.75))
+	_btn(o, "↺ 다시 하기", Rect2(60, 620, 600, 130), Color("#2f8a5a"), _start_puzzle.bind(puzzle_index), 40)
+	_btn(o, "문제 목록", Rect2(60, 790, 600, 110), Color("#4a5f8a"), _open_puzzles, 32)
+
+
+func _puzzle_clear() -> void:
+	if not puzzle_mode:
+		return
+	phase = "over"
+	_set_buttons()
+	if puzzle_index + 1 > puzzle_done:
+		puzzle_done = puzzle_index + 1
+		_save()
+	Sfx.play("win")
+	var o := _overlay_panel(0.82)
+	for k in range(4):
+		fx.burst(Vector2(120 + k * 160, 260), [ACCENT, TacticsView.MINE, Color("#2fcf7f"), Color.WHITE][k], 24, 560.0, 9.0)
+	_lbl(o, "🧩 문제 %d\n성공!" % (puzzle_index + 1), 64, Rect2(0, 260, 720, 220), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	_lbl(o, "💡 힌트 %d번 썼어요" % _hint_step if _hint_step > 0 else "🌟 힌트 없이 풀었어요!", 28, Rect2(0, 500, 720, 50))
+	var y := 620.0
+	if puzzle_index + 1 < TacticsPuzzles.LIST.size():
+		_btn(o, "다음 문제 ▶", Rect2(60, y, 600, 130), Color("#2f8a5a"), _start_puzzle.bind(puzzle_index + 1), 40)
+		y += 160
+	else:
+		_lbl(o, "🏆 모든 문제를 풀었어요!", 34, Rect2(0, y, 720, 60), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+		y += 100
+	_btn(o, "문제 목록", Rect2(60, y, 600, 110), Color("#4a5f8a"), _open_puzzles, 32)
 
 
 # ═══════════════ 도움말 ═══════════════
@@ -1269,6 +1409,9 @@ func _on_again_pressed() -> void:
 
 
 func _on_quit_pressed() -> void:
+	if puzzle_mode and phase == "battle":
+		_open_puzzles()
+		return
 	if practice or phase != "battle":
 		_go_lobby()
 		return
@@ -1280,7 +1423,11 @@ func _on_quit_pressed() -> void:
 
 # 안드로이드 뒤로 가기: 창 닫기 → 한 단계 뒤로
 func on_back() -> void:
-	if _overlay != null and phase in ["battle", "deploy", "wait"]:
+	if _puzzle_list_open:
+		_open_draft()                 # 문제 목록 → 부대 짜기
+	elif puzzle_mode:
+		_open_puzzles()               # 문제 푸는 중 → 문제 목록
+	elif _overlay != null and phase in ["battle", "deploy", "wait"]:
 		_close_overlay()
 	elif phase == "deploy":
 		_open_draft()

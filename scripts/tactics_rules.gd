@@ -227,6 +227,49 @@ func setup(seed_value: int, armies: Array, first: int, map := "무작위", gens 
 	events = [{"t": "turn", "side": turn}]
 
 
+# 🧩 문제 판: 정한 자리·체력으로 바로 놓음 (배치 규칙을 건너뜀). 언제나 편 0(아래)의 차례, 행동 2번.
+#   p = {"map": 지도 이름, "gens": [장군0, 장군1], "units": [[편, 종류, x, y, 체력], ...]}
+func setup_puzzle(p: Dictionary) -> void:
+	setup(0, [], 0, String(p["map"]), p["gens"])   # 지도·장군·기록을 정상으로 맞춘 뒤
+	units = []
+	_info = []
+	for e in p["units"]:
+		var side: int = int(e[0])
+		var inf := make_info(String(e[1]), generals[side])
+		_info.append(inf)
+		units.append({"id": units.size(), "side": side, "kind": String(e[1]), "cell": Vector2i(int(e[2]), int(e[3])),
+				"hp": mini(int(e[4]), int(inf["hp"])), "acted": false, "moved": 0})
+	events = [{"t": "turn", "side": 0}]
+
+
+# 🧩 이번 차례 안에 side가 이기는 행동들 찾기 (최대 actions번).
+#   돌려줌: 이기는 첫 행동마다 [[uid, to, target], (다음 행동)] 목록. 비면 이길 수 없음.
+#   limit: 이만큼 찾으면 멈춤 (문제 만들 때 "답이 너무 많은지"만 보면 돼서)
+func winning_lines(side: int, actions: int, limit := 99) -> Array:
+	var out := []
+	for u in units:
+		if not can_act(side, u["id"]):
+			continue
+		for to in reach(u["id"]):
+			var options: Array = targets_from(u["id"], to)
+			options.append(-1)
+			for tgt in options:
+				var c := clone()
+				c.events = []
+				if not c.act(side, u["id"], to, tgt):
+					continue
+				var step := [u["id"], to, tgt]
+				if c.winner == side:
+					out.append([step])
+				elif actions > 1 and c.actions_left > 0:
+					var rest := c.winning_lines(side, actions - 1, 1)
+					if not rest.is_empty():
+						out.append([step] + rest[0])
+				if out.size() >= limit:
+					return out
+	return out
+
+
 func _i(c: Vector2i) -> int:
 	return c.y * COLS + c.x
 

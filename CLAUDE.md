@@ -72,6 +72,7 @@
 - `scripts/tactics_view.gd` (`TacticsView`): 나무 틀 판, 지형 그림(나무·언덕·바위·물결·다리·샘), 휘날리는 깃발, 병사 메달(팀 고리·체력 고리·체력 숫자, 대장 금테), 이동 칸·경로 화살표·위협 빗금·조준 표시, 걷기·화살·번개·베기·치료 반짝임·조각 효과.
 - `scripts/tactics_game.gd`, `scenes/tactics.tscn`: 위쪽 두 사람 판(남은 병사, 깃발 진행 점, 차례 수), 🏳 그만·❔ 규칙 도움말. 부대 짜기(병사 카드 2열 + / −, 점수 동전, 바로 고르기 4개) → 지도·배치(아래 카드에서 ◀ ▶ 지도, 끌어서 놓기·톡 톡) → 전투(내 병사 톡 → 파랑 이동+경로, 빨강 공격·초록 치료 조준 → 대상 톡 = 아래에 **전투 예상** 창(피해·반격·보너스·쓰러뜨림) → ⚔ 공격! 또는 한 번 더 톡, ✓ 대기, 적 톡 → 위협 범위+정보 카드) → 끝 화면(리본 제목, 지도·차례, 나 vs 상대 기록 막대). 차례가 바뀌면 띠가 지나간다. 내 편은 항상 파랑·아래.
 - 연결: 손님 "hello" → 방장 "map"{name, seed}(지도를 바꿀 때마다) → 손님 "army"{army, gen} → 방장 "start"{seed, map, a0, a1, first, g0, g1} → 행동 "act"{n, uid, x, y, target}·"end" → 방장이 순서 번호(n) 붙여 "act"·"endturn"을 보냄. "again"(부대 다시 짜기), "leave". 지도는 방장만 고른다.
+- **🧩 문제 풀기**(혼자 하기, 부대 짜기의 🧩 단추): `scripts/tactics_puzzles.gd`(`TacticsPuzzles.LIST`, 30개)의 판을 `rules.setup_puzzle(p)`로 놓고 이번 차례 안에 상대 장군 잡기. 1~6번 한 번, 7~30번은 두 번이 꼭 필요. 문제는 `C:/Claude_code_tests/block_battle/make_tactics_puzzles.gd`가 `rules.winning_lines`로 확인하며 만든다(다시 만들면 이 파일이 바뀜). 💡 힌트는 지금 판에서 `winning_lines`로 다시 찾아 병사 → 칸 순서로 보여 줌. 진행은 `[tactics] puzzle_done`. 시험: `test_tactics_puzzle.gd`.
 - 시험: `test_tactics_rules.gd`(규칙·균형·AI), `test_tactics_ui.gd`, `test_tactics_net.gd`(창 두 개, 상태 해시 비교).
 
 ## 💣 폭탄 미로 (실시간, 2~4명)

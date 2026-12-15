@@ -21,6 +21,7 @@
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
 - `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2칸 줄(전술 대전·폭탄 미로·포탄 언덕·색칠 대전·상자 따먹기·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 전술·▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전·▶ 포탄 언덕·▶ 폭탄 미로는 2~4명일 때만 보인다.
+  - 꾸밈: `scripts/lobby_backdrop.gd`(`LobbyBackdrop`)가 그러데이션 바탕·천천히 떨어지는 옅은 블록·"와르르" 블록 로고(첫 화면만)를 그린다. 놀이 버튼은 `_game_card`(동그란 아이콘·이름·인원 설명, 아래 테두리가 두꺼운 입체 카드). 놀이 목록은 `GAMES_THINK`(머리 쓰는 놀이)·`GAMES_QUICK`(손이 빠른 놀이) 한 곳에서 첫 화면과 방장 화면이 같이 쓴다. 새 놀이 후보 조사는 [docs/new_games_research.md](docs/new_games_research.md).
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
 ## 숨은그림 찾기 (성인 난이도)

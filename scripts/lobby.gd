@@ -31,7 +31,7 @@ func _ready() -> void:
 	theme = _theme
 
 	var bg := ColorRect.new()
-	bg.color = Config.SCREEN_BG
+	bg.color = LobbyBackdrop.BOTTOM
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -39,6 +39,10 @@ func _ready() -> void:
 	_stage = Control.new()
 	_stage.size = Vector2(720, 1280)
 	add_child(_stage)
+	# 무대 바탕: 그러데이션 + 떨어지는 블록 + 로고 (무대보다 넓게 칠함)
+	_backdrop = LobbyBackdrop.new()
+	_backdrop.size = _stage.size
+	_stage.add_child(_backdrop)
 	_center_stage()
 	get_viewport().size_changed.connect(_center_stage)
 
@@ -94,15 +98,26 @@ func _button(box: Control, text: String, callback: Callable, color := Color("#3a
 	b.text = text
 	b.custom_minimum_size = Vector2(600, 150)
 	b.add_theme_font_size_override("font_size", 44)
+	b.focus_mode = Control.FOCUS_NONE
+	# 입체 버튼: 아래 테두리를 진하게 두껍게 → 누르면 얇아져서 눌린 느낌
 	for state in ["normal", "hover", "pressed", "disabled"]:
 		var s := StyleBoxFlat.new()
 		s.bg_color = color
+		s.border_width_bottom = 8
+		s.border_color = color.darkened(0.45)
 		if state == "pressed":
-			s.bg_color = color.lightened(0.25)
+			s.bg_color = color.lightened(0.15)
+			s.border_width_bottom = 3
+			s.content_margin_top = 5
 		elif state == "disabled":
 			s.bg_color = color.darkened(0.5)
-		s.set_corner_radius_all(28)
+			s.border_color = color.darkened(0.7)
+		s.set_corner_radius_all(26)
 		b.add_theme_stylebox_override(state, s)
+	for key in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(key, Color.WHITE)
+	b.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.35))
+	b.add_theme_constant_override("outline_size", 6)
 	b.pressed.connect(callback)
 	box.add_child(b)
 	return b
@@ -112,8 +127,10 @@ func _show(page_name: String) -> void:
 	_page = page_name
 	for key in _pages:
 		_pages[key].visible = key == page_name
+	_backdrop.show_logo = page_name == "main"   # 로고는 첫 화면에서만
 
 
+var _backdrop: LobbyBackdrop
 var _page := "main"          # 지금 보이는 화면
 var _back_at := -10.0        # 첫 화면에서 뒤로 가기를 누른 시각 (두 번 누르면 앱 끄기)
 
@@ -134,54 +151,184 @@ func on_back() -> void:
 			_on_leave_pressed()   # 방(방장·손님)·방 찾기 → 방에서 나가고 첫 화면
 
 
+
+
 # ─── 첫 화면 ───
+
+# 놀이 목록: [이름표, 아이콘, 이름, 한 줄 설명(인원·방식), 색]
+# 첫 화면과 방장 화면이 같이 쓴다. 놀이를 추가하면 여기에 한 줄 넣는다.
+const GAMES_THINK := [
+	["tactics", "🛡️", "전술 대전", "1:1 · 차례 전략 · 🧩문제", "#5f8a3a"],
+	["land", "🗺️", "영토 작전", "1:1 · 몰래 동시 작전", "#3f8a5a"],
+	["kingdom", "⚔️", "왕국 대전", "1:1 · 실시간 카드", "#3a6fae"],
+	["dots", "📦", "상자 따먹기", "2~4명 · 선 긋기", "#b0752f"],
+	["cannon", "💥", "포탄 언덕", "2~4명 · 당겨서 쏘기", "#2f88a8"],
+]
+const GAMES_QUICK := [
+	["bomb", "💣", "폭탄 미로", "2~4명 · 미로 폭탄", "#b04848"],
+	["paint", "🎨", "색칠 대전", "2~4명 · 60초 땅따먹기", "#9a4fae"],
+	["blocks", "🎮", "블록 대전", "여럿 · 블록 쌓기", "#6a5aa8"],
+	["party", "⚡", "순발력", "여럿 · 미니게임 20가지", "#c0603a"],
+	["hidden", "🖼", "숨은그림", "여럿 · 숨은 물건 찾기", "#8a7440"],
+]
+const CARD_SIZE := Vector2(314, 92)   # 놀이 카드 크기
+
 
 func _build_main() -> void:
 	var box := _new_page("main")
-	_title(box, "와르르\n블록 대전", 60)
+	# 로고는 바탕(LobbyBackdrop)이 위쪽에 그리므로 그 아래부터 놓는다
+	box.position = Vector2(40, 214)
+	box.size = Vector2(640, 1050)
+	box.add_theme_constant_override("separation", 12)
 
+	# 이름 칸: 둥근 카드 안에 "내 이름" + 입력 칸
+	var name_card := PanelContainer.new()
+	name_card.add_theme_stylebox_override("panel", _panel_style(Color(1, 1, 1, 0.07), 22))
 	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 12)
+	name_card.add_child(name_row)
 	var name_label := Label.new()
-	name_label.text = "내 이름"
-	name_label.custom_minimum_size = Vector2(170, 0)
+	name_label.text = "  🙂 내 이름"
+	name_label.custom_minimum_size = Vector2(210, 0)
+	name_label.add_theme_font_size_override("font_size", 30)
+	name_label.add_theme_color_override("font_color", Color("#ffd98a"))
 	name_row.add_child(name_label)
 	_name_edit = LineEdit.new()
 	_name_edit.text = Net.my_name
 	_name_edit.max_length = 8
-	_name_edit.custom_minimum_size = Vector2(430, 100)
-	_name_edit.add_theme_font_size_override("font_size", 40)
+	_name_edit.custom_minimum_size = Vector2(400, 76)
+	_name_edit.add_theme_font_size_override("font_size", 36)
+	_name_edit.add_theme_stylebox_override("normal", _panel_style(Color(0, 0, 0, 0.3), 16))
+	_name_edit.add_theme_stylebox_override("focus", _panel_style(Color(0, 0, 0, 0.4), 16, Color("#ffd166")))
 	_name_edit.text_changed.connect(func(t): Net.set_my_name(t))
 	name_row.add_child(_name_edit)
-	box.add_child(name_row)
+	box.add_child(name_card)
 
-	_button(box, "🏠 방 만들기", _on_host_pressed, Color("#3d6a4f")).custom_minimum_size.y = 88
-	_button(box, "🔍 방 찾기", _on_search_pressed, Color("#3a4a78")).custom_minimum_size.y = 88
-	# 혼자 하는 놀이 네 가지: 2×2 칸 (GridContainer = 정해진 열 수로 줄 맞춰 놓는 상자)
-	box.add_theme_constant_override("separation", 16)   # 놀이가 많아서 줄 사이를 조금 좁힘
+	# 같이 하기: 방 만들기 · 방 찾기 (나란히)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	for b in [_button(row, "🏠 방 만들기", _on_host_pressed, Color("#2f9a62")),
+			_button(row, "🔍 방 찾기", _on_search_pressed, Color("#3f62b8"))]:
+		b.custom_minimum_size = Vector2(314, 104)
+		b.add_theme_font_size_override("font_size", 38)
+
+	# 혼자 하기: 두 묶음으로 나눈 놀이 카드
+	_section(box, "🧠 머리 쓰는 놀이  ·  혼자 하기")
+	var grid1 := _grid(box)
+	for g in GAMES_THINK:
+		_game_card(grid1, g, _practice.bind(g[0]))
+	_section(box, "⚡ 손이 빠른 놀이  ·  혼자 하기")
+	var grid2 := _grid(box)
+	for g in GAMES_QUICK:
+		_game_card(grid2, g, _practice.bind(g[0]))
+	_game_card(grid2, ["", "⚙", "순발력 설정", "판 수·팀전·게임 고르기", "#566080"], func(): _open_party_settings("main"))
+
+	_main_message = _title(box, "", 28)
+	_main_message.add_theme_color_override("font_color", Color("#ffd166"))
+	var help := _title(box, "같이 하기: 한 명이 핫스팟을 켜고, 다른 사람은 그 와이파이에 연결", 22)
+	help.modulate = Color(1, 1, 1, 0.6)
+
+
+# 혼자 하기 시작 (숨은그림은 총점을 0으로 하고 시작)
+func _practice(id: String) -> void:
+	if id == "hidden":
+		_on_hidden_pressed()
+	else:
+		Net.start_practice(id)
+
+
+# 묶음 제목 한 줄
+func _section(box: Control, text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 24)
+	l.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	box.add_child(l)
+
+
+# 2칸씩 줄 맞춰 놓는 상자 (GridContainer = 정해진 열 수로 줄 맞춰 놓는 상자)
+func _grid(box: Control) -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
+	grid.add_theme_constant_override("v_separation", 10)
 	box.add_child(grid)
-	for b in [
-		_button(grid, "🛡️ 전술 대전", func(): Net.start_practice("tactics"), Color("#4f6a2f")),
-		_button(grid, "💣 폭탄 미로", func(): Net.start_practice("bomb"), Color("#8a3a3a")),
-		_button(grid, "💥 포탄 언덕", func(): Net.start_practice("cannon"), Color("#2f6f8a")),
-		_button(grid, "🎨 색칠 대전", func(): Net.start_practice("paint"), Color("#7a3f8a")),
-		_button(grid, "📦 상자 따먹기", func(): Net.start_practice("dots"), Color("#8a5a2b")),
-		_button(grid, "🗺️ 영토 작전", func(): Net.start_practice("land"), Color("#3f6f3a")),
-		_button(grid, "⚔️ 왕국 대전", func(): Net.start_practice("kingdom"), Color("#2f5f8a")),
-		_button(grid, "🎮 블록 연습", func(): Net.start_practice("blocks"), Color("#5a4a78")),
-		_button(grid, "🖼 숨은그림", _on_hidden_pressed, Color("#6a5a3d")),
-		_button(grid, "⚡ 순발력", func(): Net.start_practice("party"), Color("#7a4a3a")),
-		_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("main"), Color("#4a4f63")),
-	]:
-		b.custom_minimum_size = Vector2(294, 76)
-		b.add_theme_font_size_override("font_size", 30)
+	return grid
 
-	_main_message = _title(box, "", 30)
-	var help := _title(box, "같이 하려면 한 명이 핫스팟을 켜고\n다른 사람은 그 와이파이에 연결해요", 26)
-	help.modulate = Color(1, 1, 1, 0.7)
+
+# 놀이 카드: 왼쪽 동그란 아이콘 + 이름 + 한 줄 설명. 누르면 살짝 눌린 모양(아래 테두리가 얇아짐)
+func _game_card(parent: Control, g: Array, callback: Callable) -> Button:
+	var col := Color(g[4])
+	var b := Button.new()
+	b.custom_minimum_size = CARD_SIZE
+	b.focus_mode = Control.FOCUS_NONE
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var s := StyleBoxFlat.new()
+		s.bg_color = col.darkened(0.42)
+		s.set_corner_radius_all(22)
+		s.border_width_bottom = 7
+		s.border_width_top = 2
+		s.border_color = col.darkened(0.7)
+		s.border_blend = false
+		if state == "pressed":
+			s.bg_color = col.darkened(0.25)
+			s.border_width_bottom = 2
+			s.content_margin_top = 5   # 눌리면 내용이 살짝 아래로
+		elif state == "disabled":
+			s.bg_color = Color(0.2, 0.21, 0.25)
+		b.add_theme_stylebox_override(state, s)
+	b.pressed.connect(callback)
+	parent.add_child(b)
+	# 아이콘 동그라미
+	var icon := Label.new()
+	icon.text = g[1]
+	icon.position = Vector2(12, 12)
+	icon.size = Vector2(62, 62)
+	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	icon.add_theme_font_size_override("font_size", 34)
+	var circle := StyleBoxFlat.new()
+	circle.bg_color = col
+	circle.set_corner_radius_all(31)
+	icon.add_theme_stylebox_override("normal", circle)
+	var name_l := Label.new()
+	name_l.text = g[2]
+	name_l.position = Vector2(86, 8)
+	name_l.size = Vector2(222, 44)
+	name_l.add_theme_font_size_override("font_size", 30)
+	var tag := Label.new()
+	tag.text = g[3]
+	tag.position = Vector2(86, 50)
+	tag.size = Vector2(222, 30)
+	tag.clip_text = true
+	tag.add_theme_font_size_override("font_size", 18)
+	tag.add_theme_color_override("font_color", col.lightened(0.55))
+	for l in [icon, name_l, tag]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE   # 글자가 터치를 가로채지 않게
+		b.add_child(l)
+	b.set_meta("name_label", name_l)   # 나중에 이름 글자만 바꿀 때 씀 (set_meta: 노드에 이름 붙은 값을 달아 두기)
+	return b
+
+
+# 카드 이름 글자 바꾸기
+func _card_title(b: Button, text: String) -> void:
+	(b.get_meta("name_label") as Label).text = text
+
+
+# 둥근 판 모양 (이름 칸 등)
+func _panel_style(color: Color, radius: int, border := Color(0, 0, 0, 0)) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 14
+	s.content_margin_right = 10
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	if border.a > 0:
+		s.set_border_width_all(3)
+		s.border_color = border
+	return s
 
 
 func _on_host_pressed() -> void:
@@ -207,31 +354,41 @@ func _on_search_pressed() -> void:
 
 func _build_host() -> void:
 	var box := _new_page("host")
-	_title(box, "🏠 내 방")
-	_host_info = _title(box, "", 28)
-	_host_list = _title(box, "", 38)
-	_host_list.custom_minimum_size = Vector2(600, 180)
-	# 놀이 버튼이 많아서 2칸씩 줄 맞춰 놓는다 (안 되는 놀이는 숨김 → 칸이 앞으로 당겨짐)
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 12)
-	box.add_child(grid)
-	_start_button = _button(grid, "▶ 블록 대전", func(): Net.start_match("blocks"), Color("#3d6a4f"))
-	_hidden_start_button = _button(grid, "▶ 숨은그림", func(): Net.start_match("hidden"), Color("#6a5a3d"))
-	_party_start_button = _button(grid, "▶ 순발력", func(): Net.start_match("party"), Color("#7a4a3a"))
-	_dots_start_button = _button(grid, "▶ 📦 상자 따먹기", func(): Net.start_match("dots"), Color("#8a5a2b"))
-	_paint_start_button = _button(grid, "▶ 🎨 색칠 대전", func(): Net.start_match("paint"), Color("#7a3f8a"))
-	_cannon_start_button = _button(grid, "▶ 💥 포탄 언덕", func(): Net.start_match("cannon"), Color("#2f6f8a"))
-	_bomb_start_button = _button(grid, "▶ 💣 폭탄 미로", func(): Net.start_match("bomb"), Color("#8a3a3a"))
-	_tactics_start_button = _button(grid, "▶ 🛡️ 전술 (1:1)", func(): Net.start_match("tactics"), Color("#4f6a2f"))
-	_land_start_button = _button(grid, "▶ 🗺️ 영토 (1:1)", func(): Net.start_match("land"), Color("#3f6f3a"))
-	_kingdom_start_button = _button(grid, "▶ ⚔️ 왕국 (1:1)", func(): Net.start_match("kingdom"), Color("#2f5f8a"))
-	_button(grid, "⚙ 순발력 설정", func(): _open_party_settings("host"), Color("#4a4f63"))
-	for c in grid.get_children():
-		c.custom_minimum_size = Vector2(294, 96)
-		c.add_theme_font_size_override("font_size", 30)
-	_button(box, "나가기", _on_leave_pressed, Color("#5a3d3d")).custom_minimum_size.y = 100
+	box.position = Vector2(40, 60)
+	box.size = Vector2(640, 1180)
+	box.add_theme_constant_override("separation", 14)
+	_title(box, "🏠 내 방", 52)
+	_host_info = _title(box, "", 24)
+	_host_info.modulate = Color(1, 1, 1, 0.7)
+	# 들어온 사람 목록: 둥근 카드 안에
+	var people := PanelContainer.new()
+	people.add_theme_stylebox_override("panel", _panel_style(Color(1, 1, 1, 0.07), 22))
+	people.custom_minimum_size = Vector2(640, 150)
+	box.add_child(people)
+	_host_list = Label.new()
+	_host_list.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_host_list.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_host_list.add_theme_font_size_override("font_size", 32)
+	people.add_child(_host_list)
+	_section(box, "▶ 누르면 모두 함께 시작해요")
+	# 놀이 카드 2칸씩 (안 되는 놀이는 숨김 → 칸이 앞으로 당겨짐)
+	var grid := _grid(box)
+	var all: Array = GAMES_QUICK + GAMES_THINK
+	var by_id := {}
+	for g in all:
+		by_id[g[0]] = _game_card(grid, g, Net.start_match.bind(g[0]))
+	_start_button = by_id["blocks"]
+	_hidden_start_button = by_id["hidden"]
+	_party_start_button = by_id["party"]
+	_dots_start_button = by_id["dots"]
+	_paint_start_button = by_id["paint"]
+	_cannon_start_button = by_id["cannon"]
+	_bomb_start_button = by_id["bomb"]
+	_tactics_start_button = by_id["tactics"]
+	_land_start_button = by_id["land"]
+	_kingdom_start_button = by_id["kingdom"]
+	_game_card(grid, ["", "⚙", "순발력 설정", "판 수·팀전·게임 고르기", "#566080"], func(): _open_party_settings("host"))
+	_button(box, "나가기", _on_leave_pressed, Color("#8a4a4a")).custom_minimum_size.y = 96
 
 
 # ─── 방 찾기 화면 ───
@@ -323,7 +480,7 @@ func _refresh_players() -> void:
 	_guest_list.text = text
 	var can_start := Net.players.size() >= 2
 	_start_button.disabled = not can_start
-	_start_button.text = "▶ 블록 대전" if can_start else "친구를 기다려요"
+	_card_title(_start_button, "블록 대전" if can_start else "친구 기다림…")
 	_hidden_start_button.disabled = not can_start
 	_hidden_start_button.visible = can_start   # 친구가 들어오면 두 가지 놀이 중 고를 수 있다
 	_party_start_button.disabled = not can_start

@@ -19,7 +19,8 @@ const BG_TOP := Color("#1b2a24")
 const BG_BOTTOM := Color("#101722")
 const PANEL := Color("#1f2b33")
 const ACCENT := Color("#ffd166")
-const CARD_PITCH := 206.0        # 부대 짜기 병사 카드 줄 간격
+const CARD_PITCH := 190.0        # 부대 짜기 병사 카드 줄 간격
+const CARD_TOP := 244.0          # 부대 짜기 병사 카드가 시작하는 높이 (위에 장군 줄·점수 줄)
 
 var practice := true
 var my_side := 0
@@ -28,6 +29,8 @@ var rules := TacticsRules.new()
 var ai: TacticsAI = null
 var ai_level := 1
 var army_kinds: Array = []
+var my_general := "lion"          # 내가 고른 장군 (TacticsRules.GENERALS)
+var _opp_general := "lion"        # 방장: 손님이 보낸 장군
 var my_layout: Array = []
 var map_name := "초원"
 var map_seed := 0
@@ -75,12 +78,15 @@ func _ready() -> void:
 	map_name = String(cfg.get_value("tactics", "map", "초원"))
 	if not TacticsRules.MAP_ORDER.has(map_name):
 		map_name = "초원"
+	my_general = String(cfg.get_value("tactics", "general", "lion"))
+	if not TacticsRules.valid_general(my_general):
+		my_general = "lion"
 	army_kinds = cfg.get_value("tactics", "army", TacticsRules.PRESETS["균형"].duplicate())
 	for k in army_kinds:
 		if not TacticsRules.UNITS.has(k):
 			army_kinds = TacticsRules.PRESETS["균형"].duplicate()
 			break
-	if TacticsRules.army_cost(army_kinds) > TacticsRules.BUDGET or army_kinds.size() > TacticsRules.MAX_UNITS:
+	if TacticsRules.army_cost(army_kinds) > TacticsRules.budget_for(my_general) or army_kinds.size() > TacticsRules.MAX_UNITS:
 		army_kinds = TacticsRules.PRESETS["균형"].duplicate()
 	map_seed = randi()
 	_build_ui()
@@ -97,6 +103,7 @@ func _save() -> void:
 	cfg.set_value("tactics", "level", ai_level)
 	cfg.set_value("tactics", "army", army_kinds)
 	cfg.set_value("tactics", "map", map_name)
+	cfg.set_value("tactics", "general", my_general)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -160,15 +167,22 @@ func _text_on(c: Control, text: String, pos: Vector2, fs: int, color := Color.WH
 
 
 # 메달(병사 얼굴) 그리기 — 카드·부대 짜기에서 함께 씀
-func _medal(c: Control, p: Vector2, r: float, kind: String, side_col: Color) -> void:
+# icon: 그릴 그림(이모지), gold: 장군이면 금테
+func _medal(c: Control, p: Vector2, r: float, icon: String, side_col: Color, gold := false) -> void:
 	c.draw_circle(p + Vector2(0, 4), r, Color(0, 0, 0, 0.35))
 	c.draw_circle(p, r, side_col.darkened(0.25))
 	c.draw_circle(p, r - 3, side_col)
 	c.draw_circle(p, r * 0.76, TacticsView.INK)
-	if kind == "king":
+	if gold:
 		c.draw_arc(p, r + 1, 0, TAU, 40, TacticsView.GOLD, 4.0)
 	var fs := int(r * 0.95)
-	c.draw_string(c.get_theme_default_font(), p + Vector2(-fs, fs * 0.36), TacticsRules.UNITS[kind]["icon"], HORIZONTAL_ALIGNMENT_CENTER, fs * 2, fs)
+	c.draw_string(c.get_theme_default_font(), p + Vector2(-fs, fs * 0.36), icon, HORIZONTAL_ALIGNMENT_CENTER, fs * 2, fs)
+
+
+# 판 위 병사 메달 (장군 능력이 반영된 그림)
+func _unit_medal(c: Control, p: Vector2, r: float, uid: int) -> void:
+	var u: Dictionary = rules.unit(uid)
+	_medal(c, p, r, String(rules.info(uid)["icon"]), view.team_color(u["side"]), u["kind"] == "king")
 
 
 func _pips_text() -> String:
@@ -285,7 +299,7 @@ func _draw_hud() -> void:
 				if u["side"] != side:
 					continue
 				var alive: bool = int(u["hp"]) > 0
-				var icon: String = TacticsRules.UNITS[u["kind"]]["icon"]
+				var icon: String = rules.info(u["id"])["icon"]
 				hud.draw_string(hud.get_theme_default_font(), Vector2(x, r.position.y + 76), icon, HORIZONTAL_ALIGNMENT_LEFT, -1, 24,
 						Color(1, 1, 1, 1.0 if alive else 0.25))
 				if not alive:
@@ -332,7 +346,8 @@ func _draw_card() -> void:
 		if phase == "wait":
 			_text_on(card, "🗺 " + map_name, Vector2(28, 66), 28, ACCENT)
 		_text_on(card, "🧭 끌어서 놓거나, 톡 → 칸 톡" if phase == "deploy" else "⏳ 준비 완료! 기다리는 중", Vector2(28, 132), 22, Color(1, 1, 1, 0.9))
-		_text_on(card, "👑 대장은 뒤에, 방패병 옆이 안전해요", Vector2(28, 168), 20, Color(1, 1, 1, 0.65))
+		var mg: Dictionary = TacticsRules.GENERALS[my_general]
+		_text_on(card, "%s %s" % [mg["icon"], mg["skill"]], Vector2(28, 168), 20, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
 		_text_on(card, "🌲숲 피해−1  ⛰언덕 공격+1  💧샘 회복", Vector2(28, 210), 20, Color("#9fe3b5"))
 		_text_on(card, "🌊강·바위는 못 지나가요 (🌉다리로)", Vector2(28, 242), 20, Color("#9fe3b5"))
 		return
@@ -346,13 +361,13 @@ func _draw_card() -> void:
 		_text_on(card, "움직일 병사를 톡!" if mine else "상대가 생각하는 중…", Vector2(28, 56), 30, ACCENT if mine else Color(1, 1, 1, 0.7))
 		_text_on(card, "적을 톡 하면 그 적이 닿는 곳이 보여요", Vector2(28, 100), 21, Color(1, 1, 1, 0.75))
 		_text_on(card, "협공+1 (치는 적 옆에 내 병사가 또 있으면)", Vector2(28, 140), 20, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
-		_text_on(card, "언덕+1 · 돌격+1 · 숲−1 · 방패−1", Vector2(28, 172), 20, Color("#ffd98a"))
+		var mg: Dictionary = TacticsRules.GENERALS[rules.generals[my_side]]
+		_text_on(card, "언덕+1 · 돌격+1 · 숲−1 · 방패−1 · %s %s" % [mg["icon"], String(mg["name"]).replace(" 장군", "")], Vector2(28, 172), 20, Color("#ffd98a"), HORIZONTAL_ALIGNMENT_LEFT, 440)
 		_text_on(card, "🏳 깃발에서 차례를 %d번 끝내면 승리" % TacticsRules.FLAG_WIN, Vector2(28, 210), 20, Color(1, 1, 1, 0.75))
 		return
 	var u: Dictionary = rules.unit(uid)
-	var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
-	var col := view.team_color(u["side"])
-	_medal(card, Vector2(70, 70), 46, u["kind"], col)
+	var inf: Dictionary = rules.info(uid)   # 장군 능력이 반영된 능력치
+	_unit_medal(card, Vector2(70, 70), 46, uid)
 	_text_on(card, String(inf["name"]), Vector2(130, 52), 30, Color.WHITE)
 	# 체력 막대
 	var bar := Rect2(130, 66, 300, 16)
@@ -384,15 +399,15 @@ func _draw_forecast() -> void:
 	var t: Dictionary = rules.unit(_forecast_target)
 	var fc := _forecast()
 	_text_on(card, "전투 예상", Vector2(28, 44), 26, ACCENT)
-	_medal(card, Vector2(90, 116), 40, u["kind"], view.team_color(u["side"]))
-	_medal(card, Vector2(380, 116), 40, t["kind"], view.team_color(t["side"]))
+	_unit_medal(card, Vector2(90, 116), 40, _sel)
+	_unit_medal(card, Vector2(380, 116), 40, _forecast_target)
 	var heal: bool = fc["heal"]
 	var hits: Array = fc["hits"]
 	var amount: int = absi(int(hits[0][1]))
 	var mid := ("💚 +%d" % amount) if heal else ("⚔ -%d" % amount)
 	_text_on(card, mid, Vector2(150, 130), 40, Color("#6ee7a0") if heal else Color("#ff6b6b"), HORIZONTAL_ALIGNMENT_CENTER, 170)
 	if heal:
-		var maxhp: int = int(TacticsRules.UNITS[t["kind"]]["hp"])
+		var maxhp: int = rules.max_hp(_forecast_target)
 		_text_on(card, "❤ %d → %d" % [t["hp"], mini(maxhp, int(t["hp"]) + amount)], Vector2(320, 186), 22, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 120)
 		return
 	var after := maxi(0, int(t["hp"]) - amount)
@@ -478,8 +493,17 @@ func _open_draft() -> void:
 	phase = "draft"
 	_set_buttons()
 	var o := _overlay_panel()
-	_lbl(o, "🛡️ 전술 대전", 46, Rect2(0, 14, 720, 64), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
-	_lbl(o, "10점으로 부대 짜기 · 👑 대장은 공짜 · 상대도 몰래 짜요", 21, Rect2(0, 76, 720, 34), HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
+	_lbl(o, "🛡️ 전술 대전", 40, Rect2(0, 8, 720, 56), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
+	# 장군 고르기 줄: 장군마다 큰 단추 (고른 장군은 밝게)
+	var gen_buttons := []
+	for k in range(TacticsRules.GENERAL_ORDER.size()):
+		var gid: String = TacticsRules.GENERAL_ORDER[k]
+		var g: Dictionary = TacticsRules.GENERALS[gid]
+		var b := _btn(o, "%s %s" % [g["icon"], String(g["name"]).replace(" 장군", "")], Rect2(14 + k * 176, 66, 168, 84), Color("#5a4a2a"), _pick_general.bind(gid), 26)
+		gen_buttons.append(b)
+	GameUI.highlight(gen_buttons, TacticsRules.GENERAL_ORDER.find(my_general))
+	var mg: Dictionary = TacticsRules.GENERALS[my_general]
+	_lbl(o, "%s 장군 ❤%d · %s · 상대도 몰래 짜요" % [mg["icon"], mg["hp"], mg["skill"]], 20, Rect2(0, 156, 720, 32), HORIZONTAL_ALIGNMENT_CENTER, Color("#ffd98a"))
 	_draft_counts = {}
 	for k in TacticsRules.KINDS:
 		_draft_counts[k] = 0
@@ -487,16 +511,16 @@ func _open_draft() -> void:
 		_draft_counts[k] = int(_draft_counts.get(k, 0)) + 1
 	# 점수 동전 줄
 	_draft_budget = Control.new()
-	_draft_budget.position = Vector2(0, 114)
+	_draft_budget.position = Vector2(0, 188)
 	_draft_budget.size = Vector2(720, 56)
 	_draft_budget.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	o.add_child(_draft_budget)
-	_draft_budget.draw.connect(_draw_budget)
+	_draft_budget.draw.connect(_draw_budget.bind(_draft_budget))   # 그릴 노드를 묶어 둠 (화면을 다시 만들 때 옛 노드가 새 노드에 그리지 않게)
 	# 병사 카드 2열
 	_draft_count_labels = {}
 	for i in range(TacticsRules.KINDS.size()):
 		var kind: String = TacticsRules.KINDS[i]
-		var r := Rect2(14 + (i % 2) * 350, 176 + (i / 2) * CARD_PITCH, 342, CARD_PITCH - 10)
+		var r := Rect2(14 + (i % 2) * 350, CARD_TOP + (i / 2) * CARD_PITCH, 342, CARD_PITCH - 10)
 		var c := Control.new()
 		c.position = r.position
 		c.size = r.size
@@ -504,7 +528,7 @@ func _open_draft() -> void:
 		o.add_child(c)
 		c.draw.connect(_draw_unit_card.bind(c, kind))
 		# 특기 설명 (두 줄까지 줄바꿈)
-		var sk := _lbl(o, String(TacticsRules.UNITS[kind]["skill"]), 16, Rect2(r.position.x + 14, r.position.y + 86, 316, 46), HORIZONTAL_ALIGNMENT_LEFT, Color("#ffd98a"))
+		var sk := _lbl(o, String(TacticsRules.UNITS[kind]["skill"]), 16, Rect2(r.position.x + 14, r.position.y + 80, 316, 46), HORIZONTAL_ALIGNMENT_LEFT, Color("#ffd98a"))
 		sk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sk.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 		sk.size = Vector2(316, 46)   # 줄바꿈을 켠 뒤 폭을 다시 고정
@@ -513,7 +537,7 @@ func _open_draft() -> void:
 		_draft_count_labels[kind] = _lbl(o, "0", 34, Rect2(r.position.x + 210, by - 2, 60, 56))
 		_btn(o, "+", Rect2(r.position.x + 270, by, 60, 52), Color("#4a5f8a"), _draft_change.bind(kind, 1), 32)
 	# 바로 고르기 (마지막 칸)
-	var pr := Rect2(364, 176 + 3 * CARD_PITCH, 342, CARD_PITCH - 10)
+	var pr := Rect2(364, CARD_TOP + 3 * CARD_PITCH, 342, CARD_PITCH - 10)
 	var pc := Control.new()
 	pc.position = pr.position
 	pc.size = pr.size
@@ -526,7 +550,7 @@ func _open_draft() -> void:
 	for pname in TacticsRules.PRESETS:
 		_btn(o, pname, Rect2(pr.position.x + 12 + (pk % 2) * 162, pr.position.y + 54 + (pk / 2) * 64, 154, 56), Color("#3d5a48"), _draft_preset.bind(pname), 24)
 		pk += 1
-	var y := 176.0 + 4 * CARD_PITCH + 4.0
+	var y := CARD_TOP + 4 * CARD_PITCH + 4.0
 	if practice:
 		var lv_buttons := []
 		for k in range(TacticsAI.LEVELS.size()):
@@ -539,27 +563,27 @@ func _open_draft() -> void:
 	_draft_refresh()
 
 
-func _draw_budget() -> void:
+func _draw_budget(c: Control) -> void:
 	var list := _draft_list()
 	var cost := TacticsRules.army_cost(list)
-	var c := _draft_budget
-	var start := 150.0
+	var budget := TacticsRules.budget_for(my_general)   # 🦉 책사 장군이면 12점
+	var start := 110.0
 	_text_on(c, "점수", Vector2(start - 74, 36), 22, Color(1, 1, 1, 0.7))
-	for k in range(TacticsRules.BUDGET):
+	for k in range(budget):
 		var p := Vector2(start + k * 26.0, 28)
 		var used := k < cost
 		c.draw_circle(p, 11, Color("#5a4b25") if used else ACCENT)
 		c.draw_arc(p, 11, 0, TAU, 20, Color(0, 0, 0, 0.4), 2.0)
-	_text_on(c, "남은 %d점 · 병사 %d/%d" % [TacticsRules.BUDGET - cost, list.size(), TacticsRules.MAX_UNITS],
-			Vector2(start + TacticsRules.BUDGET * 26.0 + 4, 36), 22, Color.WHITE)
+	_text_on(c, "남은 %d점 · 병사 %d/%d" % [budget - cost, list.size(), TacticsRules.MAX_UNITS],
+			Vector2(start + budget * 26.0 + 4, 36), 22, Color.WHITE)
 
 
 func _draw_unit_card(c: Control, kind: String) -> void:
-	var inf: Dictionary = TacticsRules.UNITS[kind]
+	var inf: Dictionary = TacticsRules.make_info(kind, my_general)   # 🌪 질풍이면 이동 +1이 보임
 	var n: int = int(_draft_counts.get(kind, 0))
 	var sz := c.size
 	_panel_box(c, Rect2(Vector2.ZERO, sz), Color("#26343e") if n == 0 else Color("#2b4237"), 18, ACCENT if n > 0 else Color(1, 1, 1, 0.08))
-	_medal(c, Vector2(46, 52), 34, kind, TacticsView.MINE)
+	_medal(c, Vector2(46, 52), 34, String(inf["icon"]), TacticsView.MINE)
 	_text_on(c, String(inf["name"]), Vector2(92, 38), 26, Color.WHITE)
 	# 점수 동전
 	c.draw_circle(Vector2(sz.x - 30, 30), 18, ACCENT)
@@ -567,6 +591,18 @@ func _draw_unit_card(c: Control, kind: String) -> void:
 	var rng_text: String = str(inf["rmax"]) if inf["rmin"] == inf["rmax"] else "%d~%d" % [inf["rmin"], inf["rmax"]]
 	var atk_text: String = str(inf["atk"]) if int(inf["atk"]) > 0 else "-"
 	_text_on(c, "❤%d 👣%d ⚔%s 🎯%s" % [inf["hp"], inf["move"], atk_text, rng_text], Vector2(92, 72), 19, Color(1, 1, 1, 0.85))
+
+
+# 장군 바꾸기: 점수가 줄면(책사 → 다른 장군) 넘치는 병사를 뒤에서부터 뺌
+func _pick_general(gid: String) -> void:
+	my_general = gid
+	var list := _draft_list()
+	while not list.is_empty() and TacticsRules.army_cost(list) > TacticsRules.budget_for(gid):
+		list.pop_back()
+	army_kinds = list
+	_save()
+	Sfx.play("item_get")
+	_open_draft()
 
 
 func _pick_level(k: int) -> void:
@@ -591,7 +627,7 @@ func _draft_change(kind: String, d: int) -> void:
 		return
 	_draft_counts[kind] = n
 	var list := _draft_list()
-	if d > 0 and (TacticsRules.army_cost(list) > TacticsRules.BUDGET or list.size() > TacticsRules.MAX_UNITS):
+	if d > 0 and (TacticsRules.army_cost(list) > TacticsRules.budget_for(my_general) or list.size() > TacticsRules.MAX_UNITS):
 		_draft_counts[kind] = n - 1
 		Sfx.play("danger")
 		return
@@ -644,7 +680,8 @@ func _build_deploy_rules() -> void:
 	rules = TacticsRules.new()
 	var other := TacticsRules.default_layout(1 - my_side, [])
 	var armies := [my_layout, other] if my_side == 0 else [other, my_layout]
-	rules.setup(map_seed, armies, 0, map_name)
+	var gens := [my_general, "lion"] if my_side == 0 else ["lion", my_general]
+	rules.setup(map_seed, armies, 0, map_name, gens)
 	view.rules = rules
 	hud.queue_redraw()
 
@@ -727,12 +764,13 @@ func _deploy_ready() -> void:
 	if practice:
 		ai = TacticsAI.new()
 		ai.setup(ai_level, randi())
-		var ai_layout := TacticsRules.default_layout(1, ai.pick_army())
-		_begin(map_seed, map_name, [my_layout, ai_layout], randi_range(0, 1))
+		var ai_general := ai.pick_general()
+		var ai_layout := TacticsRules.default_layout(1, ai.pick_army_for(ai_general))
+		_begin(map_seed, map_name, [my_layout, ai_layout], randi_range(0, 1), [my_general, ai_general])
 	elif Net.is_host:
 		_try_host_start()
 	else:
-		Net.send_game("army", {"army": _pack(my_layout)})
+		Net.send_game("army", {"army": _pack(my_layout), "gen": my_general})
 
 
 func _pack(layout: Array) -> Array:
@@ -754,17 +792,19 @@ func _try_host_start() -> void:
 		return
 	var first := randi_range(0, 1)
 	var armies := [my_layout, _opp_layout]
-	Net.send_game("start", {"seed": map_seed, "map": map_name, "a0": _pack(armies[0]), "a1": _pack(armies[1]), "first": first})
-	_begin(map_seed, map_name, armies, first)
+	var gens := [my_general, _opp_general]
+	Net.send_game("start", {"seed": map_seed, "map": map_name, "a0": _pack(armies[0]), "a1": _pack(armies[1]), "first": first, "g0": gens[0], "g1": gens[1]})
+	_begin(map_seed, map_name, armies, first, gens)
 
 
 # ═══════════════ 3) 전투 ═══════════════
 
-func _begin(seed_value: int, mname: String, armies: Array, first: int) -> void:
+# gens: 편마다 장군 [편 0, 편 1]
+func _begin(seed_value: int, mname: String, armies: Array, first: int, gens: Array) -> void:
 	_close_overlay()
 	map_name = mname
 	rules = TacticsRules.new()
-	rules.setup(seed_value, armies, first, mname)
+	rules.setup(seed_value, armies, first, mname, gens)
 	view.rules = rules
 	view.reset()
 	view.hide_enemy = false
@@ -1063,7 +1103,7 @@ func _open_help() -> void:
 	var o := _overlay_panel(0.96)
 	_lbl(o, "❔ 전술 대전 규칙", 40, Rect2(0, 18, 720, 60), HORIZONTAL_ALIGNMENT_CENTER, ACCENT)
 	var lines := [
-		"🎯 이기기: 상대 👑 대장을 쓰러뜨리거나, 🏳 깃발 위에서 내 차례를 %d번 끝내기 (옆에 적이 있으면 멈춤)" % TacticsRules.FLAG_WIN,
+		"🎯 이기기: 상대 장군(🦁🏰🌪🦉)을 쓰러뜨리거나, 🏳 깃발 위에서 내 차례를 %d번 끝내기 (옆에 적이 있으면 멈춤)" % TacticsRules.FLAG_WIN,
 		"🔁 차례마다 병사 2명이 한 번씩 '이동 → 공격(또는 치료)'",
 		"⚔ 피해 = 공격력 + 보너스 − 막기 (최소 1), 운은 없어요",
 		"➕ 협공 +1: 치는 적 옆에 내 병사가 또 있으면",
@@ -1080,10 +1120,16 @@ func _open_help() -> void:
 		_lbl(o, l, 21, Rect2(30, y, 660, h), HORIZONTAL_ALIGNMENT_LEFT).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		y += h + 4
 	y += 8
-	for kind in ["king"] + TacticsRules.KINDS:
+	for kind in TacticsRules.KINDS:
 		var inf: Dictionary = TacticsRules.UNITS[kind]
 		_lbl(o, "%s %s ❤%d 👣%d — %s" % [inf["icon"], inf["name"], inf["hp"], inf["move"], inf["skill"]], 18, Rect2(30, y, 660, 34), HORIZONTAL_ALIGNMENT_LEFT, Color(1, 1, 1, 0.85))
-		y += 36
+		y += 34
+	# 장군 (쓰러지면 패배)
+	y += 6
+	for gid in TacticsRules.GENERAL_ORDER:
+		var g: Dictionary = TacticsRules.GENERALS[gid]
+		_lbl(o, "%s %s ❤%d ⚔%d — %s" % [g["icon"], g["name"], g["hp"], g["atk"], g["skill"]], 18, Rect2(30, y, 660, 34), HORIZONTAL_ALIGNMENT_LEFT, Color("#ffd98a"))
+		y += 34
 	_btn(o, "알겠어요", Rect2(160, 1176, 400, 90), Color("#2f8a5a"), _close_overlay, 32)
 
 
@@ -1104,11 +1150,13 @@ func _on_msg(_id: int, kind: String, data: Dictionary) -> void:
 		"army":
 			if Net.is_host:
 				_opp_layout = _unpack(data["army"])
+				_opp_general = String(data.get("gen", "lion"))
 				_opp_ready = true
 				_try_host_start()
 		"start":
 			if not Net.is_host:
-				_begin(int(data["seed"]), String(data["map"]), [_unpack(data["a0"]), _unpack(data["a1"])], int(data["first"]))
+				_begin(int(data["seed"]), String(data["map"]), [_unpack(data["a0"]), _unpack(data["a1"])], int(data["first"]),
+						[String(data.get("g0", "lion")), String(data.get("g1", "lion"))])
 		"act":
 			if Net.is_host:
 				if phase == "battle" and rules.turn == 1 and int(data["n"]) == _applied:
@@ -1162,7 +1210,7 @@ func _show_result() -> void:
 			fx.burst(Vector2(80 + k * 140, 240), cols[k], 28, 620.0, 10.0)
 	var title := "승리!" if win else ("무승부" if w == -2 else "패배")
 	var col: Color = ACCENT if win else (Color("#8a96a3") if w == -2 else Color("#c25b5b"))
-	var why := {"king": "👑 대장을 쓰러뜨렸어요" if win else "👑 대장이 쓰러졌어요",
+	var why := {"king": "⚔ 상대 장군을 쓰러뜨렸어요" if win else "⚔ 내 장군이 쓰러졌어요",
 			"flag": ("🏳 깃발을 %d차례 지켰어요" % TacticsRules.FLAG_WIN) if win else "🏳 상대가 깃발을 지켰어요",
 			"time": "⏱ 시간 끝 — 남은 체력 %d : %d" % [rules.hp_sum(my_side), rules.hp_sum(1 - my_side)]}
 	var reason: String = why.get(rules.end_reason, "")

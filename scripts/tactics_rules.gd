@@ -13,9 +13,9 @@
 #   반격      : 근접으로 맞고 살아남으면 1 (창병은 2, 기병에게는 3) 돌려줌
 #
 # 장군 (부대마다 하나 고름, 👑 대장 자리에 섬. 쓰러지면 패배)
-#   🦁 용맹 : 호령 — 장군 바로 옆 칸에서 내 병사가 치면 +1 (장군은 공격 2)
+#   🦁 용맹 : 호령 — 장군 2칸 안에서 내 병사가 치면 +1 (장군은 공격 2)
 #   🏰 성벽 : 장군 체력 8, 방패병 지키기가 −2이고 장군도 옆 아군을 지킴(−2)
-#   🌪 질풍 : 내 병사 모두 이동 +1 (장군은 체력 5)
+#   🌪 질풍 : 기병 말고 내 병사 모두 이동 +1 (장군은 체력 5)
 #   🦉 책사 : 부대 점수 12점 (장군은 체력 4)
 class_name TacticsRules
 extends RefCounted
@@ -58,13 +58,14 @@ const UNITS := {
 }
 # 장군: 대장 자리의 능력치를 바꾸고 부대 전체에 능력 하나
 const GENERALS := {
-	"lion": {"icon": "🦁", "name": "용맹 장군", "hp": 6, "atk": 2, "skill": "호령: 장군 바로 옆에서 치면 +1"},
+	"lion": {"icon": "🦁", "name": "용맹 장군", "hp": 6, "atk": 2, "skill": "호령: 장군 2칸 안에서 치면 +1"},
 	"castle": {"icon": "🏰", "name": "성벽 장군", "hp": 8, "atk": 1, "skill": "성벽: 체력 8, 장군·방패병 옆은 피해 −2"},
-	"wind": {"icon": "🌪", "name": "질풍 장군", "hp": 5, "atk": 1, "skill": "질풍: 내 병사 모두 이동 +1"},
-	"owl": {"icon": "🦉", "name": "책사 장군", "hp": 4, "atk": 1, "skill": "책략: 부대 점수 12점 (장군 체력 4)"},
+	"wind": {"icon": "🌪", "name": "질풍 장군", "hp": 5, "atk": 1, "skill": "질풍: 기병 말고 모두 이동 +1"},
+	"owl": {"icon": "🦉", "name": "책사 장군", "hp": 4, "atk": 1, "skill": "책략: 부대 점수 12점"},
 }
 const GENERAL_ORDER := ["lion", "castle", "wind", "owl"]
 const OWL_BUDGET := 12
+const RALLY_RANGE := 2         # 🦁 호령이 닿는 거리 (장군에서 몇 칸)
 const KINDS := ["sword", "spear", "shield", "archer", "horse", "mage", "healer"]
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const HEAL := 2
@@ -261,7 +262,7 @@ static func make_info(kind: String, general: String) -> Dictionary:
 		for key in ["icon", "name", "hp", "atk"]:
 			inf[key] = g[key]
 		inf["skill"] = "쓰러지면 패배 · " + String(g["skill"])
-	if general == "wind":
+	if general == "wind" and kind != "horse":   # 기병까지 5칸이면 너무 셈
 		inf["move"] = int(inf["move"]) + 1
 	return inf
 
@@ -419,13 +420,13 @@ func _flanked(uid: int, target: int) -> bool:
 	return false
 
 
-# 🦁 용맹 장군: 장군 바로 옆 칸에서 치면 +1 (장군 자신은 아님)
+# 🦁 용맹 장군: 장군 2칸 안에서 치면 +1 (장군 자신은 아님)
 func _rallied(uid: int, from: Vector2i) -> bool:
 	var side: int = units[uid]["side"]
 	if generals[side] != "lion" or units[uid]["kind"] == "king":
 		return false
 	var k := king_of(side)
-	return k != -1 and alive(k) and dist(units[k]["cell"], from) == 1
+	return k != -1 and alive(k) and dist(units[k]["cell"], from) <= RALLY_RANGE
 
 
 # 방패가 줄여 주는 양 (🏰 성벽 장군이면 2)

@@ -408,7 +408,7 @@ func _draw_path() -> void:
 
 
 func _draw_unit(u: Dictionary, p: Vector2, scale_k: float) -> void:
-	var inf: Dictionary = TacticsRules.UNITS[u["kind"]]
+	var inf: Dictionary = rules.info(u["id"])   # 장군이면 장군 그림·체력
 	if _lunge.has(u["id"]):
 		var l: Array = _lunge[u["id"]]
 		p += (l[0] as Vector2) * sin(float(l[1]) / 0.24 * PI) * 26.0

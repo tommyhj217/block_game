@@ -47,9 +47,10 @@ const BOMB_SCENE := "res://scenes/bomb.tscn"
 const TACTICS_SCENE := "res://scenes/tactics.tscn"
 const TTT_SCENE := "res://scenes/ttt.tscn"      # ⭕ OXO
 const FOUR_SCENE := "res://scenes/four.tscn"    # 🔴 네 알 잇기
+const WALLS_SCENE := "res://scenes/walls.tscn"  # 🧱 벽 쌓아 길 막기
 const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE,
 		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE, "cannon": CANNON_SCENE, "bomb": BOMB_SCENE, "tactics": TACTICS_SCENE,
-		"ttt": TTT_SCENE, "four": FOUR_SCENE}
+		"ttt": TTT_SCENE, "four": FOUR_SCENE, "walls": WALLS_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -323,7 +324,7 @@ func start_match(mode: String = "blocks") -> void:
 		return
 	if mode in ["kingdom", "land", "tactics", "ttt", "four"] and players.size() != 2:
 		return   # 왕국 대전·영토 작전은 1:1만
-	if (mode == "dots" or mode == "paint" or mode == "cannon" or mode == "bomb") and players.size() > 4:
+	if mode in ["dots", "paint", "cannon", "bomb", "walls"] and players.size() > 4:
 		return   # 상자 따먹기·색칠 대전은 4명까지
 	# 순발력 대결이면 방장의 순발력 설정(판 수, 뺀 게임, 팀전, 꼴찌 도움)을 함께 보낸다
 	_begin.rpc(randi(), players, mode, party_settings.duplicate(true) if mode == "party" else {})

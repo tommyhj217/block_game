@@ -20,7 +20,7 @@
   - 떨어질 자리 미리 보기는 꺼 둠(`GHOST_ENABLED`). 줄 레벨 + `SECONDS_PER_LEVEL`초마다 레벨이 올라 빨라진다.
 - `scripts/fx.gd` (`Fx`): 손맛 연출 층(조각 튀기, 번쩍임, 떠오르는 글자, 날아가는 공). 흔들림은 game.gd가 내 판 위치를 흔든다. 진동은 폰에서만.
 - `scripts/sfx.gd` (autoload `Sfx`): 효과음을 처음 켤 때 코드로 합성한다. `assets/sounds/<이름>.wav|.ogg`가 있으면 그 파일을 쓴다. 이름: move, rotate, drop, clear1~4, item_get, item_use, send, hit, block, level, win, lose, danger.
-- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 2칸 줄(전술 대전·폭탄 미로·포탄 언덕·색칠 대전·상자 따먹기·영토 작전·왕국 대전·블록·숨은그림·순발력·⚙ 순발력 설정). 방장 화면도 2칸 줄: ▶ 전술·▶ 영토·▶ 왕국은 딱 두 명일 때만, ▶ 상자 따먹기·▶ 색칠 대전·▶ 포탄 언덕·▶ 폭탄 미로는 2~4명일 때만 보인다.
+- `scripts/lobby.gd`: 이름, 방 만들기, 방 찾기(자동 + 번호 입력), 혼자 하기 카드(머리 쓰는 놀이: 전술·영토·왕국·상자·포탄·네 알·OXO·벽 쌓기 / 손이 빠른 놀이: 폭탄 미로·색칠·블록·순발력·숨은그림·⚙ 순발력 설정). 방장 화면도 같은 카드: 전술·영토·왕국·OXO·네 알은 딱 두 명일 때만, 상자 따먹기·색칠 대전·포탄 언덕·폭탄 미로·벽 쌓기는 2~4명일 때만 보인다.
   - 꾸밈: `scripts/lobby_backdrop.gd`(`LobbyBackdrop`)가 그러데이션 바탕·천천히 떨어지는 옅은 블록·"와르르" 블록 로고(첫 화면만)를 그린다. 놀이 버튼은 `_game_card`(동그란 아이콘·이름·인원 설명, 아래 테두리가 두꺼운 입체 카드). 놀이 목록은 `GAMES_THINK`(머리 쓰는 놀이)·`GAMES_QUICK`(손이 빠른 놀이) 한 곳에서 첫 화면과 방장 화면이 같이 쓴다. 새 놀이 후보 조사는 [docs/new_games_research.md](docs/new_games_research.md).
 - `scripts/net.gd` (autoload `Net`): ENet 연결(방장 = 서버, 아이디 1). 방 찾기는 손님이 UDP `FIND`를 브로드캐스트하고 방장이 `ROOM`으로 답장. 게임 중에는 각자 자기 판을 계산하고 판 모양(`_state`, 0.1초 간격 + 1초마다), 공격(`_attack`), 탈락(`_out`)만 주고받는다.
 
@@ -75,6 +75,24 @@
 - 연결: 손님 "hello" → 방장 "map"{name, seed}(지도를 바꿀 때마다) → 손님 "army"{army, gen} → 방장 "start"{seed, map, a0, a1, first, g0, g1} → 행동 "act"{n, uid, x, y, target}·"end" → 방장이 순서 번호(n) 붙여 "act"·"endturn"을 보냄. "again"(부대 다시 짜기), "leave". 지도는 방장만 고른다.
 - **🧩 문제 풀기**(혼자 하기, 부대 짜기의 🧩 단추): `scripts/tactics_puzzles.gd`(`TacticsPuzzles.LIST`, 30개)의 판을 `rules.setup_puzzle(p)`로 놓고 이번 차례 안에 상대 장군 잡기. 1~6번 한 번, 7~30번은 두 번이 꼭 필요. 문제는 `C:/Claude_code_tests/block_battle/make_tactics_puzzles.gd`가 `rules.winning_lines`로 확인하며 만든다(다시 만들면 이 파일이 바뀜). 💡 힌트는 지금 판에서 `winning_lines`로 다시 찾아 병사 → 칸 순서로 보여 줌. 진행은 `[tactics] puzzle_done`. 시험: `test_tactics_puzzle.gd`.
 - 시험: `test_tactics_rules.gd`(규칙·균형·AI), `test_tactics_ui.gd`, `test_tactics_net.gd`(창 두 개, 상태 해시 비교).
+
+## ⭕ OXO · 🔴 네 알 잇기 (1:1, 차례대로)
+- 한 화면 `scripts/line_game.gd`를 `scenes/ttt.tscn`·`scenes/four.tscn`이 같이 쓰고, `Net.match_mode`("ttt"/"four")로 놀이를 고른다.
+- `scripts/line_rules.gd` (`LineRules`): `VARIANTS`(OXO 3×3·3개, 네 알 7×6·4개·떨어뜨리기). 수 번호는 OXO 칸 번호, 네 알 세로줄 번호. `play`, `legal_moves`, `target_cell`, AI용 `push`/`pop`, 사건(place, end), `win_cells`.
+- `scripts/line_ai.gd` (`LineAI`): 미니맥스 + 알파-베타. OXO 보통·어려움은 끝까지 읽음(어려움은 절대 안 짐). 네 알은 쉬움 2·보통 3·어려움 5수 앞 + 4칸 창 점수(창 목록은 한 번만 만들어 둠). 바로 이기는 수는 늘 두고, 보통은 실수해도 바로 지는 자리는 막는다. 화면은 AI를 `Thread`로 돌려 멈추지 않는다.
+- `scripts/line_view.gd` (`LineView`): OXO는 종이 위 손그림 격자에 ⭕✕가 그려지고, 네 알은 파란 판에 알이 떨어져 통 튄다. 이긴 줄 긋기, 네 알 미리 보기 알(누르고 있으면 그 줄 위에).
+- 끝 화면에 이긴 판 수 누적, 먼저 두는 사람은 판마다 번갈아. 상대 세기는 `[line] level_ttt`/`level_four`.
+- 연결: 손님 "hello" → 방장 ▶ "go"{first} → 손님 "pick"{n, m} → 방장 "move"{n, m} → "again"{first}, "leave". 방에 딱 두 명일 때만.
+- 시험: `test_line_rules.gd`(규칙·AI 세기·시간), `test_line_ui.gd`(톡으로 끝까지·한 번 더·뒤로), `test_line_net.gd`(`-- host`/`-- guest`, 판 해시 비교).
+
+## 🧱 벽 쌓아 길 막기 (차례대로, 2~4명)
+- 9×9 판, 맞은편 끝 줄(그 사람 색으로 물든 줄)에 먼저 닿으면 승리. 내 차례에는 말 한 칸 이동 또는 벽 하나(두 칸 길이). 벽으로 길을 완전히 막으면 안 됨. 옆 말은 뛰어넘고, 뒤가 막히면 옆으로 비껴 뜀. 벽 수 2명 10·3명 7·4명 5개.
+- `scripts/wall_rules.gd` (`WallRules`): 수 번호 = 칸(y*9+x) 또는 `WALL_BASE`+방향×64+y×8+x(교차점 0~7). `pawn_moves`, `wall_fits`(겹침·십자), `can_wall`(모두 길이 남는지 BFS), `distance`/`shortest_path`, `play`, `clone`, `snapshot_hash`.
+- `scripts/wall_ai.gd` (`WallAI`): 점수 = 가장 앞선 상대의 남은 걸음 − 내 남은 걸음. 말 이동 후보 + 상대 지름길 앞쪽을 막는 벽 후보(쉬움 2·보통 4·어려움 8 이음새), 벽은 아껴 쓰는 값(`wall_cost`)을 빼고, 상대가 2걸음 안이면 아끼지 않음.
+- `scripts/wall_view.gd` (`WallView`): 나무 판·칸·목표 줄 색·벽(놓은 사람 색 줄)·동물 말·갈 수 있는 칸 점. 내 말이 항상 아래에서 시작하도록 판을 돌린다(`turns`, 자리 0·1·2·3 → 0·2·3·1). 칸은 `_rot(c, k, 8)`, 벽 교차점은 꼭짓점(+1)으로 `_rot(c, k, 9)`, 홀수 번 돌리면 가로·세로가 바뀜.
+- `scripts/wall_game.gd`, `scenes/walls.tscn`: 🚶 움직이기(빛나는 칸 톡) / 🧱 벽(판을 누르면 가장 가까운 자리에 미리 보기, 초록 = 놓을 수 있음·빨강 = 안 됨) → ↔↕ 돌리기 → ✔ 놓기. 혼자 하기 상대 1~3명·세기(`[walls] ai_count/level`).
+- 연결: 상자 따먹기와 같음 ("hello" → "go"{first} → "pick"/"move"{n, m} → "again"). 나간 사람 자리는 방장이 AI로.
+- 시험: `test_wall_rules.gd`(벽·뛰어넘기·가두기 금지·AI 세기·4명), `test_wall_ui.gd`(톡 이동·벽 놓기·끝까지·4명 판), `test_wall_net.gd`(창 두 개, 손님 판은 180° 돌아감, 해시 비교).
 
 ## 💣 폭탄 미로 (실시간, 2~4명)
 - 13×15칸 미로(홀수 칸 기둥, 상자 62%, 시작 자리 둘레는 빈칸). 방향 패드를 누르고 있는 동안 한 칸씩 움직이고, 💣로 발밑에 폭탄(2.2초 뒤 +자 폭발, 기둥에서 멈추고 첫 상자를 부숨, 옆 폭탄은 연쇄). 불길에 닿으면 탈락. 상자에서 아이템(🔥 불길+1, 💣 폭탄+1, 👟 빨라짐). 마지막 한 명 승리, 120초가 지나면 남은 사람 중 많이 잡은 사람.

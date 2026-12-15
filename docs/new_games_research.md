@@ -56,3 +56,11 @@
 - [Pocket Gamer: 가족 보드게임 앱](https://www.pocketgamer.com/best-games/best-mobile-family-board-games-christmas)
 - [Board Game Quest: 추상 전략 게임 10](https://www.boardgamequest.com/top-10-abstract-strategy-board-games/)
 - [PC Gamer: 2인 보드게임](https://www.pcgamer.com/uk/best-2-player-board-games)
+
+## 진행 상황
+| 놀이 | 상태 |
+|---|---|
+| ⭕ OXO (3×3) | ✅ 만듦 (조사 목록 밖, 요청으로 추가). 1:1 |
+| 🔴 네 알 잇기 | ✅ 만듦. 1:1 |
+| 🧱 벽 쌓아 길 막기 | ✅ 만듦. 2~4명 |
+| 🕵️ 누가 모를까? · 🚀 우주선 소동 · 🏒 두 폰 하키 | 다음 후보 |

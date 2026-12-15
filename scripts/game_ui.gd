@@ -67,7 +67,7 @@ static func draw_chips(c: Control, chips: Array, time_ratio: float, clock: float
 			sb.set_border_width_all(5)
 		c.draw_style_box(sb, r)
 		c.draw_circle(r.position + Vector2(30, r.size.y / 2.0), 17, col)
-		c.draw_string(font, r.position + Vector2(17, r.size.y / 2.0 + 9), ch.get("icon", ""), HORIZONTAL_ALIGNMENT_CENTER, 26, 22)
+		c.draw_string(font, r.position + Vector2(5, r.size.y / 2.0 + 8), ch.get("icon", ""), HORIZONTAL_ALIGNMENT_CENTER, 50, 20)
 		var name_col := Color.WHITE if not ch.get("out", false) else Color(1, 1, 1, 0.4)
 		c.draw_string(font, r.position + Vector2(54, 36), ch["name"], HORIZONTAL_ALIGNMENT_LEFT, w - 60, 22, name_col)
 		c.draw_string(font, r.position + Vector2(54, 72), ch["value"], HORIZONTAL_ALIGNMENT_LEFT, w - 60, 32, name_col)

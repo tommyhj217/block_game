@@ -19,6 +19,7 @@ var _cannon_start_button: Button
 var _bomb_start_button: Button
 var _tactics_start_button: Button
 var _line_start_buttons: Array = []   # ⭕ OXO·🔴 네 알 잇기 (1:1)
+var _walls_start_button: Button     # 🧱 벽 쌓기 (2~4명)
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -166,6 +167,7 @@ const GAMES_THINK := [
 	["cannon", "💥", "포탄 언덕", "2~4명 · 당겨서 쏘기", "#2f88a8"],
 	["four", "🔴", "네 알 잇기", "1:1 · 떨어뜨려 4줄", "#c94060"],
 	["ttt", "⭕", "OXO", "1:1 · 3×3 세 줄", "#3f8fb0"],
+	["walls", "🧱", "벽 쌓기", "2~4명 · 벽 세워 길 막기", "#9a6a3a"],
 ]
 const GAMES_QUICK := [
 	["bomb", "💣", "폭탄 미로", "2~4명 · 미로 폭탄", "#b04848"],
@@ -174,7 +176,7 @@ const GAMES_QUICK := [
 	["party", "⚡", "순발력", "여럿 · 미니게임 20가지", "#c0603a"],
 	["hidden", "🖼", "숨은그림", "여럿 · 숨은 물건 찾기", "#8a7440"],
 ]
-const CARD_SIZE := Vector2(314, 92)   # 놀이 카드 크기
+const CARD_SIZE := Vector2(314, 84)   # 놀이 카드 크기
 
 
 func _build_main() -> void:
@@ -182,7 +184,7 @@ func _build_main() -> void:
 	# 로고는 바탕(LobbyBackdrop)이 위쪽에 그리므로 그 아래부터 놓는다
 	box.position = Vector2(40, 214)
 	box.size = Vector2(640, 1050)
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 10)
 
 	# 이름 칸: 둥근 카드 안에 "내 이름" + 입력 칸
 	var name_card := PanelContainer.new()
@@ -255,7 +257,7 @@ func _grid(box: Control) -> GridContainer:
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
-	grid.add_theme_constant_override("v_separation", 10)
+	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)
 	return grid
 
@@ -286,7 +288,7 @@ func _game_card(parent: Control, g: Array, callback: Callable) -> Button:
 	# 아이콘 동그라미
 	var icon := Label.new()
 	icon.text = g[1]
-	icon.position = Vector2(12, 12)
+	icon.position = Vector2(12, 9)
 	icon.size = Vector2(62, 62)
 	icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -297,12 +299,12 @@ func _game_card(parent: Control, g: Array, callback: Callable) -> Button:
 	icon.add_theme_stylebox_override("normal", circle)
 	var name_l := Label.new()
 	name_l.text = g[2]
-	name_l.position = Vector2(86, 8)
+	name_l.position = Vector2(86, 4)
 	name_l.size = Vector2(222, 44)
 	name_l.add_theme_font_size_override("font_size", 30)
 	var tag := Label.new()
 	tag.text = g[3]
-	tag.position = Vector2(86, 50)
+	tag.position = Vector2(86, 46)
 	tag.size = Vector2(222, 30)
 	tag.clip_text = true
 	tag.add_theme_font_size_override("font_size", 18)
@@ -391,6 +393,7 @@ func _build_host() -> void:
 	_land_start_button = by_id["land"]
 	_kingdom_start_button = by_id["kingdom"]
 	_line_start_buttons = [by_id["ttt"], by_id["four"]]
+	_walls_start_button = by_id["walls"]
 	_game_card(grid, ["", "⚙", "순발력 설정", "판 수·팀전·게임 고르기", "#566080"], func(): _open_party_settings("host"))
 	_button(box, "나가기", _on_leave_pressed, Color("#8a4a4a")).custom_minimum_size.y = 96
 
@@ -499,6 +502,7 @@ func _refresh_players() -> void:
 	_paint_start_button.visible = can_start and Net.players.size() <= 4  # 색칠 대전도 2~4명
 	_cannon_start_button.visible = can_start and Net.players.size() <= 4 # 포탄 언덕도 2~4명
 	_bomb_start_button.visible = can_start and Net.players.size() <= 4   # 폭탄 미로도 2~4명
+	_walls_start_button.visible = can_start and Net.players.size() <= 4  # 벽 쌓기도 2~4명
 	var ips := Net.local_ips()
 	_host_info.text = "내 번호: %s" % (", ".join(ips) if not ips.is_empty() else "없음 (와이파이를 확인해요)")
 

@@ -45,8 +45,11 @@ const PAINT_SCENE := "res://scenes/paint.tscn"
 const CANNON_SCENE := "res://scenes/cannon.tscn"
 const BOMB_SCENE := "res://scenes/bomb.tscn"
 const TACTICS_SCENE := "res://scenes/tactics.tscn"
+const TTT_SCENE := "res://scenes/ttt.tscn"      # ⭕ OXO
+const FOUR_SCENE := "res://scenes/four.tscn"    # 🔴 네 알 잇기
 const MODE_SCENES := {"blocks": GAME_SCENE, "hidden": HIDDEN_SCENE, "party": PARTY_SCENE, "kingdom": KINGDOM_SCENE,
-		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE, "cannon": CANNON_SCENE, "bomb": BOMB_SCENE, "tactics": TACTICS_SCENE}
+		"land": LAND_SCENE, "dots": DOTS_SCENE, "paint": PAINT_SCENE, "cannon": CANNON_SCENE, "bomb": BOMB_SCENE, "tactics": TACTICS_SCENE,
+		"ttt": TTT_SCENE, "four": FOUR_SCENE}
 const LOBBY_SCENE := "res://scenes/lobby.tscn"
 const SETTINGS_PATH := "user://settings.cfg"
 const JOIN_TIMEOUT := 6.0   # 이 시간(초) 안에 연결이 안 되면 실패로 본다
@@ -318,7 +321,7 @@ func _set_players(list: Dictionary) -> void:
 func start_match(mode: String = "blocks") -> void:
 	if not is_host or players.size() < 2:
 		return
-	if (mode == "kingdom" or mode == "land" or mode == "tactics") and players.size() != 2:
+	if mode in ["kingdom", "land", "tactics", "ttt", "four"] and players.size() != 2:
 		return   # 왕국 대전·영토 작전은 1:1만
 	if (mode == "dots" or mode == "paint" or mode == "cannon" or mode == "bomb") and players.size() > 4:
 		return   # 상자 따먹기·색칠 대전은 4명까지

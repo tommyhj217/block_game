@@ -18,6 +18,7 @@ var _paint_start_button: Button
 var _cannon_start_button: Button
 var _bomb_start_button: Button
 var _tactics_start_button: Button
+var _line_start_buttons: Array = []   # ⭕ OXO·🔴 네 알 잇기 (1:1)
 var _guest_list: Label
 var _room_box: VBoxContainer  # 찾은 방 버튼들이 들어가는 곳
 var _ip_edit: LineEdit
@@ -163,6 +164,8 @@ const GAMES_THINK := [
 	["kingdom", "⚔️", "왕국 대전", "1:1 · 실시간 카드", "#3a6fae"],
 	["dots", "📦", "상자 따먹기", "2~4명 · 선 긋기", "#b0752f"],
 	["cannon", "💥", "포탄 언덕", "2~4명 · 당겨서 쏘기", "#2f88a8"],
+	["four", "🔴", "네 알 잇기", "1:1 · 떨어뜨려 4줄", "#c94060"],
+	["ttt", "⭕", "OXO", "1:1 · 3×3 세 줄", "#3f8fb0"],
 ]
 const GAMES_QUICK := [
 	["bomb", "💣", "폭탄 미로", "2~4명 · 미로 폭탄", "#b04848"],
@@ -387,6 +390,7 @@ func _build_host() -> void:
 	_tactics_start_button = by_id["tactics"]
 	_land_start_button = by_id["land"]
 	_kingdom_start_button = by_id["kingdom"]
+	_line_start_buttons = [by_id["ttt"], by_id["four"]]
 	_game_card(grid, ["", "⚙", "순발력 설정", "판 수·팀전·게임 고르기", "#566080"], func(): _open_party_settings("host"))
 	_button(box, "나가기", _on_leave_pressed, Color("#8a4a4a")).custom_minimum_size.y = 96
 
@@ -489,6 +493,8 @@ func _refresh_players() -> void:
 	_kingdom_start_button.visible = Net.players.size() == 2
 	_land_start_button.visible = Net.players.size() == 2
 	_tactics_start_button.visible = Net.players.size() == 2   # 전술 대전도 1:1
+	for b in _line_start_buttons:
+		b.visible = Net.players.size() == 2   # OXO·네 알 잇기도 1:1
 	_dots_start_button.visible = can_start and Net.players.size() <= 4   # 상자 따먹기는 2~4명
 	_paint_start_button.visible = can_start and Net.players.size() <= 4  # 색칠 대전도 2~4명
 	_cannon_start_button.visible = can_start and Net.players.size() <= 4 # 포탄 언덕도 2~4명
